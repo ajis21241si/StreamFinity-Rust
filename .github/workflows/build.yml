@@ -1,0 +1,19 @@
+name: Build StreamFinity
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --manifest-path overlay-server/Cargo.toml
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "true"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+          CARGO_PROFILE_RELEASE_STRIP: "true"
+      - run: Copy-Item overlay-server/target/release/overlay-server.exe StreamFinity.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamFinity
+          path: StreamFinity.exe
