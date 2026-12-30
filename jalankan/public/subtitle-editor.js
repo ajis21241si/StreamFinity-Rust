@@ -6,7 +6,7 @@ const $ = (id) => root.querySelector("#sb-" + id);
 const opts = (list) => list.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
 const anims = Object.entries(ANIMS).map(([k, v]) => [k, v[0]]);
 const LANGS = [["auto", "Deteksi otomatis"], ["id", "Indonesia"], ["en", "Inggris"], ["ms", "Melayu"], ["ja", "Jepang"], ["ko", "Korea"], ["zh", "Mandarin"], ["yue", "Kanton"], ["th", "Thailand"], ["vi", "Vietnam"], ["tl", "Filipina"], ["hi", "Hindi"], ["ar", "Arab"], ["es", "Spanyol"], ["pt", "Portugis"], ["fr", "Prancis"], ["de", "Jerman"], ["ru", "Rusia"], ["tr", "Turki"], ["it", "Italia"]];
-const SESSION = { mode: ["light", [["light", "🍃 Mode Ringan"], ["fast", "⚡ Mode Cepat"], ["accurate", "🎯 Mode Akurat"]]], model: ["base", [["tiny", "Tiny (75 MB)"], ["base", "Base (142 MB)"], ["small", "Small (466 MB)"], ["medium", "Medium (1,5 GB)"], ["large", "Large Turbo (547 MB)"]]], lang: ["auto", LANGS], translate: ["off", [["off", "Tanpa terjemahan"], ["en", "Terjemahkan ke Inggris"]]], display: ["both", [["both", "Asli + terjemahan"], ["orig", "Bahasa asli saja"], ["tr", "Terjemahan saja"]]] };
+const SESSION = { mode: ["light", [["light", "🍃 Mode Ringan"], ["fast", "⚡ Mode Cepat"], ["accurate", "🎯 Mode Akurat"]]], model: ["base", [["tiny", "Tiny (75 MB)"], ["base", "Base (142 MB)"], ["small", "Small (466 MB)"], ["medium", "Medium (1,5 GB)"], ["large", "Large Turbo (547 MB)"]]], lang: ["id", LANGS], translate: ["off", [["off", "Tanpa terjemahan"], ["en", "Terjemahkan ke Inggris"]]], display: ["both", [["both", "Asli + terjemahan"], ["orig", "Bahasa asli saja"], ["tr", "Terjemahan saja"]]] };
 
 // [kunci, label, min, max, langkah] = slider; [kunci, label, "color"|"check"|daftar]
 const GROUPS = {
@@ -42,6 +42,10 @@ root.innerHTML = `<style>
 <small id="sb-status" class="grow" role="status">Mikrofon mati</small><small id="sb-info"></small></div>
 <div class="bar">${Object.entries(SESSION).map(([k, [, list]]) => `<select data-c="${k}" aria-label="${k}">${opts(list)}</select>`).join("")}
 <label><input type="checkbox" id="sb-ns" checked> Noise suppression</label><label><input type="checkbox" id="sb-ec" checked> Echo cancel</label><label><input type="checkbox" id="sb-agc" checked> Auto gain</label></div>
+<div class="card" id="sb-testbox" hidden style="margin-bottom:12px"><h3>Tes Subtitle</h3>
+<p>Klik Rekam, lalu baca dengan suara dan jarak mikrofon seperti saat live:<br><b>“Halo semuanya, selamat datang di livestream. Hari ini kita akan bermain game bersama sampai jam sembilan malam.”</b></p>
+<div class="bar"><button id="sb-rec" class="add">● Rekam 10 detik</button><button id="sb-repcopy">Salin laporan</button><small id="sb-repstat" role="status"></small></div>
+<textarea id="sb-report" readonly aria-label="Laporan tes" style="height:260px"></textarea></div>
 <div class="row"><input id="sb-link" class="grow" readonly aria-label="Link overlay subtitle"><button id="sb-copy" class="add">Salin link</button><button id="sb-open">Buka overlay</button><small id="sb-clients">0 Browser Source terhubung</small></div>
 <div class="cols">
 <div class="card"><h3>Template</h3><div class="tpl" id="sb-tpl"></div>
@@ -173,7 +177,7 @@ $("open").onclick = () => {
 };
 
 // ---- mikrofon ----
-let media = null, queue = [], sending = false, muted = false, testing = false, retry = 0, wanted = false;
+let tape = null, media = null, queue = [], sending = false, muted = false, testing = false, retry = 0, wanted = false;
 async function open() {
   close();
   const id = $("mic").value;
@@ -184,6 +188,7 @@ async function open() {
   const node = new AudioWorkletNode(ctx, "sf-mic");
   node.port.onmessage = ({ data }) => {
     $("meter").value = data.peak;
+    tape?.push(data.pcm);
     if (!live || muted) return;
     queue.push(data.pcm);
     if (queue.length > 20) queue.shift();
@@ -255,6 +260,29 @@ $("mute").onclick = () => { muted = !muted; queue = []; buttons(); };
 $("mic").onchange = () => media && open().catch(fail);
 ["ns", "ec", "agc"].forEach((k) => { $(k).onchange = () => media && open().catch(fail); });
 navigator.mediaDevices?.addEventListener("devicechange", () => devices());
+
+// ---- tes subtitle ----
+document.getElementById("subtest").onclick = () => { tab.onclick(); $("testbox").hidden = false; $("testbox").scrollIntoView(); };
+$("rec").onclick = async () => {
+  const rec = $("rec"), note = (t) => { $("repstat").textContent = t; };
+  rec.disabled = true;
+  try {
+    if (live || testing) await stop();
+    tape = [];
+    await open();
+    for (let s = 10; s > 0; s--) { note(`Merekam... ${s} detik`); await new Promise((r) => setTimeout(r, 1000)); }
+    const set = media.stream.getAudioTracks()[0].getSettings();
+    const info = `Mikrofon: ${media.stream.getAudioTracks()[0].label} | noise ${set.noiseSuppression} echo ${set.echoCancellation} gain ${set.autoGainControl} | ${cfg.mode}, ${cfg.model}, ${cfg.lang}`;
+    close();
+    note("Menganalisis... bisa beberapa menit, jangan ditutup");
+    const body = await new Blob(tape).arrayBuffer();
+    const r = await post("/api/subtitle/selftest?" + encodeURIComponent(info), body);
+    $("report").value = await r.text();
+    note(r.ok ? "Selesai. Salin laporan dan kirim." : "Tes gagal");
+  } catch (e) { close(); note("Tes gagal: " + e.message); }
+  tape = null; rec.disabled = false;
+};
+$("repcopy").onclick = () => navigator.clipboard.writeText($("report").value).then(() => { $("repstat").textContent = "Tersalin"; });
 
 // ---- tab menu (tombol Interaksi/Chat diurus ui-stats) ----
 const tab = document.getElementById("m-sub");

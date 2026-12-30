@@ -10,11 +10,15 @@
 StreamFinity harus tetap terbuka, dan OBS/TikTok Live Studio harus di PC yang sama.
 
 ## Mode
-- **Ringan** (bawaan): teks muncul setelah jeda bicara, maksimal 2 thread. CPU paling hemat.
-- **Cepat**: ada teks sementara sekitar tiap 1 detik (lebih jarang kalau CPU lambat), maksimal 4 thread.
-- **Akurat**: kalimat lebih panjang, maksimal 6 thread.
+- **Ringan** (bawaan): teks muncul setelah jeda bicara, maksimal 4 thread. CPU paling hemat.
+- **Cepat**: ada teks sementara sekitar tiap 1 detik (lebih jarang kalau CPU lambat), maksimal 6 thread.
+- **Akurat**: kalimat lebih panjang, maksimal 8 thread.
 
 Kalau masih berat, pilih model Tiny (lebih ringan, tetapi lebih sering salah).
+
+## Tes Subtitle
+Tombol **Tes Subtitle** di kanan atas merekam 10 detik, lalu membuat laporan (CPU, suara, pemotongan kalimat, waktu proses, hasil teks, catatan sesi live). Salin dan kirim laporannya. Juga tersimpan di `%APPDATA%\StreamFinity\tes-subtitle.txt`.
+Tes Performa lama sudah dihapus. File `overlay-server/src/perf.rs` tidak dipakai lagi dan boleh dihapus.
 
 ## File
 Ditambahkan: `overlay-server/src/subtitle.rs`, `jalankan/public/subtitle.html`, `subtitle.js`, `subtitle-editor.js`, `subtitle-mic.js`, `LIVE_SUBTITLE.md`.

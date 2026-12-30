@@ -22,15 +22,15 @@ static DOWNLOAD: Mutex<()> = Mutex::new(());
 struct Mode { step: usize, end: usize, max: usize, threads: usize }
 fn mode(name: &str) -> Mode {
     match name {
-        "accurate" => Mode { step: RATE * 2, end: RATE * 8 / 10, max: RATE * 15, threads: 6 },
-        "fast" => Mode { step: RATE, end: RATE / 2, max: RATE * 7, threads: 4 },
-        _ => Mode { step: usize::MAX, end: RATE * 6 / 10, max: RATE * 7, threads: 2 }, // ringan
+        "accurate" => Mode { step: RATE * 2, end: RATE * 8 / 10, max: RATE * 15, threads: 8 },
+        "fast" => Mode { step: RATE, end: RATE / 2, max: RATE * 7, threads: 6 },
+        _ => Mode { step: usize::MAX, end: RATE * 6 / 10, max: RATE * 7, threads: 4 }, // ringan
     }
 }
 
 /// Pemotong kalimat berdasarkan kekerasan suara (VAD energi)
 #[derive(Default)]
-struct Segmenter { rest: Vec<f32>, pre: VecDeque<f32>, utt: Vec<f32>, silence: usize, voiced: usize, noise: f32 }
+struct Segmenter { rest: Vec<f32>, pre: VecDeque<f32>, utt: Vec<f32>, silence: usize, voiced: usize, recent: VecDeque<f32> }
 impl Segmenter {
     /// Mengembalikan kalimat yang selesai; None di dalamnya = terlalu pendek, buang
     fn push(&mut self, pcm: &[f32], m: &Mode) -> Vec<Option<Vec<f32>>> {
@@ -39,8 +39,11 @@ impl Segmenter {
         while self.rest.len() >= FRAME {
             let f: Vec<f32> = self.rest.drain(..FRAME).collect();
             let rms = (f.iter().map(|x| x * x).sum::<f32>() / FRAME as f32).sqrt();
-            let voiced = rms > (self.noise * 3.0).max(0.008);
-            if !voiced { self.noise = self.noise * 0.95 + rms * 0.05 }
+            // bising latar = bagian terpelan dalam 3 detik terakhir, juga dipelajari saat dianggap bersuara
+            self.recent.push_back(rms);
+            if self.recent.len() > 100 { self.recent.pop_front(); }
+            let noise = if self.recent.len() < 10 { 0.0 } else { self.recent.iter().copied().fold(f32::MAX, f32::min) };
+            let voiced = rms > (noise * 2.5).clamp(0.008, 0.08);
             if self.utt.is_empty() {
                 if !voiced { self.pre.extend(&f); while self.pre.len() > RATE * 3 / 10 { self.pre.pop_front(); } continue }
                 self.utt.extend(self.pre.drain(..));
@@ -127,6 +130,60 @@ impl App {
         let app = self.clone();
         thread::spawn(move || if let Err(e) = app.listen(rx) { app.sub_status("error", &e); app.log(&format!("Live Subtitle: {e}")) });
     }
+    fn sub_note(&self, line: String) {
+        let mut h = self.sub_log.lock().unwrap();
+        h.push_back(line);
+        if h.len() > 20 { h.pop_front(); }
+    }
+    /// Rekaman contoh diproses dengan tiap pengaturan; hasilnya berupa laporan teks untuk dikirim ke pengembang
+    pub fn sub_selftest(&self, pcm: &[u8], client: &str) -> Result<String, String> {
+        static BUSY: Mutex<()> = Mutex::new(());
+        let _one = BUSY.try_lock().map_err(|_| "Tes sedang berjalan")?;
+        self.sub_stop();
+        let audio: Vec<f32> = pcm.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect();
+        if audio.len() < RATE * 3 { return Err("Rekaman terlalu pendek, cek mikrofon".into()) }
+        let sec = |n: usize| n as f32 / RATE as f32;
+        let cores = thread::available_parallelism().map_or(0, |n| n.get());
+        let mut out = format!("TES LIVE SUBTITLE StreamFinity\nSistem: {} | CPU: {} | thread: {cores}\n{client}\n", std::env::consts::OS, std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default());
+        let mut rms: Vec<f32> = audio.chunks(FRAME).map(|f| (f.iter().map(|x| x * x).sum::<f32>() / f.len() as f32).sqrt()).collect();
+        rms.sort_by(f32::total_cmp);
+        let peak = audio.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        out += &format!("Suara: {:.1} dtk, puncak {peak:.3}, latar {:.4}, bicara {:.4}\n\nPemotongan kalimat (jeda):\n", sec(audio.len()), rms[rms.len() / 10], rms[rms.len() * 9 / 10]);
+        for name in ["light", "accurate"] {
+            let mut seg = Segmenter::default();
+            let mut parts: Vec<String> = seg.push(&audio, &mode(name)).iter().flatten().map(|u| format!("{:.1}", sec(u.len()))).collect();
+            if !seg.utt.is_empty() { parts.push(format!("sisa {:.1}", sec(seg.utt.len()))) }
+            out += &format!("  {name}: {} dtk\n", parts.join(", "));
+        }
+        whisper_rs::install_logging_hooks();
+        let c = self.sub_config();
+        let chosen = c["model"].as_str().unwrap_or("base");
+        let mut names = vec!["tiny"];
+        if chosen != "tiny" { names.push(chosen) }
+        out += &format!("\nWhisper: {}\n", whisper_rs::print_system_info());
+        // 5 detik pertama = panjang satu kalimat biasa
+        let clip = &audio[..audio.len().min(RATE * 5)];
+        for name in names {
+            let t = Instant::now();
+            let ctx = WhisperContext::new_with_params(self.model(name)?, WhisperContextParameters::default()).map_err(|e| format!("Model gagal dimuat: {e}"))?;
+            let mut state = ctx.create_state().map_err(|e| format!("Memori tidak cukup: {e}"))?;
+            out += &format!("\nModel {name} (muat {} ms)\n", t.elapsed().as_millis());
+            // (bahasa, encoder penuh?, thread maks)
+            for (lang, full, threads) in [("id", false, 2), ("id", false, 4), ("id", false, 8), ("auto", false, 4), ("id", true, 4)] {
+                let t = Instant::now();
+                let (text, detected) = run(&mut state, clip, lang, false, full, threads)?;
+                let used = (cores / 2).clamp(1, threads);
+                out += &format!("  bahasa {lang}{}, {used} thread: {} ms | {detected} | {text}\n", if full { ", penuh" } else { "" }, t.elapsed().as_millis());
+            }
+            if name == chosen {
+                let (text, _) = run(&mut state, &audio, "id", false, true, 8)?;
+                out += &format!("  seluruh rekaman: {text}\n");
+            }
+        }
+        out += &format!("\nSesi live terakhir:\n{}\n", self.sub_log.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n"));
+        let _ = fs::write(self.data.join("tes-subtitle.txt"), &out);
+        Ok(out)
+    }
     fn model(&self, name: &str) -> Result<std::path::PathBuf, String> {
         // SF_WHISPER_MODEL: pakai file model sendiri (juga untuk tes)
         if let Some(p) = std::env::var_os("SF_WHISPER_MODEL") { return Ok(p.into()) }
@@ -151,7 +208,7 @@ impl App {
         let accurate = c["mode"] == "accurate";
         let m = mode(c["mode"].as_str().unwrap_or("light"));
         whisper_rs::install_logging_hooks();
-        let lang = c["lang"].as_str().filter(|l| *l != "auto" && whisper_rs::get_lang_id(l).is_some()).unwrap_or("auto").to_string();
+        let lang = Some(c["lang"].as_str().unwrap_or("id")).filter(|l| *l != "auto" && whisper_rs::get_lang_id(l).is_some()).unwrap_or("auto").to_string();
         let translate = c["translate"] == "en";
         let name = c["model"].as_str().unwrap_or("base").to_string();
         self.sub_status("loading", "Menyiapkan model suara...");
@@ -178,6 +235,7 @@ impl App {
                 let Some(u) = u else { self.sub_text(json!({"id": n, "text": "", "final": true})); continue };
                 let t = Instant::now();
                 let (text, detected) = run(&mut state, &u, &lang, false, accurate, m.threads)?;
+                self.sub_note(format!("kalimat {:.1} dtk, diproses {} ms, thread maks {}, model {name}, bahasa {detected}: {text}", u.len() as f32 / RATE as f32, t.elapsed().as_millis(), m.threads));
                 self.sub_text(json!({"id": n, "text": text, "lang": detected, "final": true, "ms": t.elapsed().as_millis() as u64}));
                 // terjemahan dikirim menyusul, jadi teks asli tidak menunggu
                 if translate && !text.is_empty() {
@@ -210,6 +268,13 @@ mod tests {
         s.push(&tone(FRAME), &m);
         assert!(matches!(&s.push(&vec![0.0; RATE], &m)[..], [None])); // bunyi klik
         assert_eq!(s.push(&tone(RATE * 15), &m).len(), 2); // bicara terus dipotong
+        // kipas/AC berisik: jeda bicara tetap harus terdeteksi
+        let fan = |sec: usize| tone(sec).iter().map(|x| x * 0.1).collect::<Vec<f32>>();
+        let mut s = Segmenter::default();
+        s.push(&fan(RATE * 4), &m);
+        s.utt.clear(); s.voiced = 0; s.silence = 0;
+        assert!(s.push(&tone(RATE * 2), &m).is_empty());
+        assert!(matches!(&s.push(&fan(RATE), &m)[..], [Some(u)] if u.len() < RATE * 4));
         assert_eq!(tidy(" [Musik] halo (tertawa) semua ♪"), "halo semua");
     }
 }

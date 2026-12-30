@@ -2,7 +2,6 @@
 //! Jalankan: overlay-server [folder_app] [folder_data]
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod gui;
-mod perf;
 mod actions;
 mod trigger;
 mod instagram;
@@ -23,7 +22,7 @@ struct Hub {
     log: VecDeque<Value>, seen: HashSet<String>, seen_order: VecDeque<String>, seq: i64, next: u64,
     stats: Map<String, Value>, status: Map<String, Value>, style: Map<String, Value>,
 }
-struct App { hub: Mutex<Hub>, gifts: History, root: PathBuf, data: PathBuf, keys: Mutex<actions::Keys>, tt: Mutex<(String, bool, bool)>, gen: std::sync::atomic::AtomicU64, yt: Mutex<(String, bool, bool)>, yt_gen: std::sync::atomic::AtomicU64, ig: Mutex<(String, bool, bool)>, ig_gen: std::sync::atomic::AtomicU64, rt: tokio::runtime::Runtime, mic: Mutex<Option<mpsc::SyncSender<Vec<f32>>>> }
+struct App { hub: Mutex<Hub>, gifts: History, root: PathBuf, data: PathBuf, keys: Mutex<actions::Keys>, tt: Mutex<(String, bool, bool)>, gen: std::sync::atomic::AtomicU64, yt: Mutex<(String, bool, bool)>, yt_gen: std::sync::atomic::AtomicU64, ig: Mutex<(String, bool, bool)>, ig_gen: std::sync::atomic::AtomicU64, rt: tokio::runtime::Runtime, mic: Mutex<Option<mpsc::SyncSender<Vec<f32>>>>, sub_log: Mutex<VecDeque<String>> }
 
 fn ev(name: &str, v: &Value) -> String { format!("event: {name}\ndata: {v}\n\n") }
 fn chat_msg(m: &Value) -> String { format!("id: {}\nevent: chat\ndata: {m}\n\n", m["seq"]) }
@@ -233,6 +232,10 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         let ok = app.sub_audio(&body);
         return reply(&mut c, if ok { 200 } else { 409 }, "text/plain", b"");
     }
+    if path == "/api/subtitle/selftest" {
+        let client: String = decode(query).chars().take(500).collect();
+        return match app.sub_selftest(&body, &client) { Ok(t) => reply(&mut c, 200, "text/plain; charset=utf-8", t.as_bytes()), Err(e) => reply(&mut c, 400, "text/plain; charset=utf-8", e.as_bytes()) };
+    }
     let v: Value = match serde_json::from_slice(if body.is_empty() { b"{}" } else { &body }) { Ok(v) => v, Err(e) => return reply(&mut c, 400, "text/plain", e.to_string().as_bytes()) };
     match path {
         "/api/chat/style" => {
@@ -291,22 +294,6 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
             if action == "chat" && !connected { return reply(&mut c, 400, "text/plain", "Hubungkan TikTok, YouTube, atau Instagram dulu".as_bytes()) }
             gui::command(action);
         }
-        "/api/perf" => {
-            static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) { return reply(&mut c, 400, "text/plain", b"Tes sedang berjalan") }
-            let app = app.clone();
-            thread::spawn(move || {
-                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let (a, s) = (app.clone(), stop.clone());
-                thread::spawn(move || while !s.load(std::sync::atomic::Ordering::SeqCst) {
-                    thread::sleep(Duration::from_millis(100));
-                    a.emit("chat", json!({"platform":"tt","kind":"chat","name":"Penonton tes","text":"halo bang, pesan percobaan untuk tes performa","level":3}));
-                });
-                perf::run_all(&app.data);
-                stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
-            });
-        }
         "/api/subtitle/config" => app.sub_save(&v)?,
         "/api/subtitle/start" => app.sub_start(),
         "/api/subtitle/stop" => app.sub_stop(),
@@ -350,8 +337,6 @@ fn accept(l: TcpListener, app: Arc<App>) {
 }
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1).peekable();
-    if args.next_if(|a| a == "--tes-jendela").is_some() { let dir = PathBuf::from(args.next().unwrap_or_default()); perf::window(&dir, args.next().and_then(|a| a.parse().ok()).unwrap_or(0)) }
-    let testing = args.next_if(|a| a == "--tes").is_some();
     if args.next_if(|a| a == "--chat").is_some() { let dir = PathBuf::from(args.next().unwrap_or_default()); gui::chat_window(&dir, args.next().is_some()) }
     if args.next_if(|a| a == "--ig-login").is_some() { instagram::login_window(&PathBuf::from(args.next().unwrap_or_default())) }
     let root = args.next().map(PathBuf::from).or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into());
@@ -373,12 +358,8 @@ fn main() -> std::io::Result<()> {
     for k in ["Viewers", "Likes", "Total", "Fans"] { if style.remove(&format!("hide{k}")) == Some(Value::Bool(true)) { style.insert(format!("show{k}"), false.into()); } }
     #[cfg(windows)]
     let data_dir = data.clone();
-    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default() });
-    let listener = TcpListener::bind("127.0.0.1:3777").inspect_err(|_| if testing {
-        let note = app.data.join("tes-performa.txt");
-        let _ = fs::write(&note, "Tes tidak jalan: tutup StreamFinity dulu (cek juga Task Manager), lalu jalankan Tes Performa lagi.");
-        let _ = std::process::Command::new("notepad").arg(note).spawn();
-    })?;
+    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
+    let listener = TcpListener::bind("127.0.0.1:3777")?;
     app.rt.spawn(app.clone().tt_gift_list(None));
     println!("Overlay: http://localhost:3777/overlay?screen=1  Chat: http://localhost:3777/chat");
     if std::env::var_os("SF_DEMO").is_some() {
@@ -389,16 +370,7 @@ fn main() -> std::io::Result<()> {
         let app = app.clone();
         thread::spawn(move || accept(v6, app));
     }
-    let (tester, tester_data) = (app.clone(), app.data.clone());
     let serve = move || accept(listener, app);
-    // mode tes: server + chat buatan yang ramai (10 pesan/detik), tanpa jendela utama
-    if testing {
-        thread::spawn(serve);
-        let a = tester;
-        thread::spawn(move || loop { thread::sleep(Duration::from_millis(100)); a.emit("chat", json!({"platform":"tt","kind":"chat","name":"Penonton tes","text":"halo bang, pesan percobaan untuk tes performa","level":3})) });
-        perf::run_all(&tester_data);
-        std::process::exit(0)
-    }
     #[cfg(windows)]
     { thread::spawn(serve); gui::run(data_dir) }
     #[cfg(not(windows))]

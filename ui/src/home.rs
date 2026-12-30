@@ -63,9 +63,6 @@ pub fn start() -> Result<(), JsValue> {
         });
         on(&id(input), "keydown", move |e| if get(&e, "key") == "Enter" { id(button).click() });
     }
-    on(&id("perfbtn"), "click", |_| {
-        if call(&win(), "confirm", &["Tes otomatis sekitar 40 detik. Mouse akan bergerak sendiri, jangan disentuh (Esc = batal). Jangan dijalankan saat live. Lanjut?".into()]).is_truthy() { api("/api/perf", json!({})) }
-    });
     on(&id("chatbtn"), "click", |_| api("/api/window", json!({"action":"chat"})));
     crate::list::start()?;
     crate::settings::start()?;
