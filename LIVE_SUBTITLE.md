@@ -3,18 +3,29 @@
 ## Cara pakai
 1. Jalankan StreamFinity.exe, buka menu **Live Subtitle**.
 2. Pilih mikrofon, klik **Mulai mendengarkan**, izinkan akses mikrofon.
-   Pertama kali, model diunduh otomatis (Base 142 MB) ke `%APPDATA%\StreamFinity\whisper`.
+   Pertama kali, model diunduh otomatis (sekitar 260 MB, sekali saja) ke `%APPDATA%\StreamFinity\stream`.
 3. **OBS**: Sources > Browser > URL `http://localhost:3777/subtitle-overlay`, ukuran sama dengan kanvas (mis. 1920x1080).
 4. **TikTok Live Studio**: tambah sumber **Link**, tempel URL yang sama, atur ukuran 1080x1920.
 
 StreamFinity harus tetap terbuka, dan OBS/TikTok Live Studio harus di PC yang sama.
 
-## Mode
-- **Ringan** (bawaan): teks muncul setelah jeda bicara, maksimal 4 thread. CPU paling hemat.
-- **Cepat**: ada teks sementara sekitar tiap 1 detik (lebih jarang kalau CPU lambat), maksimal 6 thread.
-- **Akurat**: kalimat lebih panjang, maksimal 8 thread.
+## Mesin
+- **Instan** (bawaan): model streaming, kata muncul selagi diucapkan. Bahasa: Arab, Inggris, Indonesia, Jepang, Rusia, Thailand, Vietnam, Mandarin (dikenali otomatis).
+- **Whisper**: per kalimat, untuk bahasa lain. Lebih lambat.
+- Terjemahan ke Inggris memakai Whisper dan muncul setelah kalimat selesai (unduhan tambahan 116-639 MB).
 
-Kalau masih berat, pilih model Tiny (lebih ringan, tetapi lebih sering salah).
+"Cara muncul": per kata atau per kalimat. Sorot kata hanya berlaku pada per kata.
+
+## Gemini (opsional)
+Buat kunci di https://aistudio.google.com/apikey, tempel di panel Live Subtitle, klik **Simpan kunci**. Hanya untuk mesin Instan.
+Kata tetap muncul dari model lokal; setelah kalimat selesai, Gemini memberi tanda baca, merapikan, dan menerjemahkan. Kalau gagal atau kuota habis, teks lokal dipakai.
+Pada "Per kata", rapian yang terlambat dibuang kalau kalimat berikutnya sudah tampil. Pakai "Per kalimat" agar semuanya rapi (lebih lambat).
+Kunci disimpan di `%APPDATA%\StreamFinity\gemini.key`. Di paket gratis, Google boleh memakai data untuk mengembangkan produknya.
+
+## Overlay di OBS
+Sources > Browser > centang **Local file** > pilih file di `%APPDATA%\StreamFinity\obs\` (tombol **Overlay OBS** membuka folder ini). Urutan membuka OBS dan StreamFinity bebas.
+Overlay interaksi, statistik, dan logo butuh folder `public` lama (overlay.html, stats.html, roll.js, gambar) di samping StreamFinity.exe.
+TikTok Live Studio memakai link biasa, jadi buka StreamFinity dulu.
 
 ## Tes Subtitle
 Tombol **Tes Subtitle** di kanan atas merekam 10 detik, lalu membuat laporan (CPU, suara, pemotongan kalimat, waktu proses, hasil teks, catatan sesi live). Salin dan kirim laporannya. Juga tersimpan di `%APPDATA%\StreamFinity\tes-subtitle.txt`.
@@ -25,28 +36,23 @@ Ditambahkan: `overlay-server/src/subtitle.rs`, `jalankan/public/subtitle.html`, 
 Diubah: `overlay-server/Cargo.toml`, `overlay-server/src/main.rs`, `overlay-server/src/tts.rs`, `jalankan/public/index.html`, `.github/workflows/build.yml`.
 
 ## Teknologi
-- Dependensi baru: `whisper-rs` 0.16 (whisper.cpp, lisensi MIT), tertanam di dalam exe.
-- Model: Whisper ggml (MIT): tiny, base (bawaan), small, medium, large-v3-turbo q5. SHA-1 diperiksa setelah diunduh.
-- Audio: PCM 16 kHz per 250 ms lewat POST lokal; teks dikirim lewat SSE (mengikuti sistem yang sudah ada).
-- Tidak ada API berbayar, kuota, atau audio/riwayat teks yang disimpan. Internet hanya untuk mengunduh model dan font.
+- `sherpa-onnx` 2.0.4 (Apache-2.0), tertanam di exe; `tar` dan `bzip2` untuk ekstrak model.
+- Model streaming zipformer 8 bahasa (PengChengStarling); Whisper tiny/base/small ONNX. SHA-1 arsip diperiksa. Periksa lisensi model sebelum dipakai komersial.
+- Audio 16 kHz per 100 ms lewat POST lokal, teks lewat SSE.
+- Tanpa Gemini, semuanya lokal. Audio tidak disimpan. Riwayat 20 kalimat terakhir hanya di memori, untuk laporan tes.
 
-## Kebutuhan (perkiraan, belum diukur)
-- CPU 64-bit dengan AVX2. Disarankan 4 core atau lebih, apalagi sambil game dan OBS.
-- RAM untuk model (angka dari whisper.cpp): tiny ~270 MB, base ~390 MB, small ~850 MB, medium ~2,1 GB; large bisa sampai ~4 GB.
-- GPU tidak dipakai.
+## Kebutuhan
+- CPU 64-bit; GPU tidak dipakai. RAM perkiraan 0,5-1 GB (belum diukur di Windows).
 
 ## Keterbatasan
-- Terjemahan hanya **ke Inggris** (bawaan Whisper) dan muncul setelah kalimat selesai.
-  Terjemahan ke Indonesia/bahasa lain belum ada: perlu model tambahan (NLLB tidak boleh untuk komersial; MarianMT perlu integrasi terpisah).
-- Subtitle sementara diproses ulang dari awal kalimat, jadi bukan streaming per kata. Target 300-1000 ms belum terbukti.
-- "Sorot kata terbaru" menyorot kata terakhir, bukan sinkron dengan suara.
-- Deteksi bahasa dan campuran Indonesia-Inggris tidak selalu tepat.
-- VAD berdasarkan kekerasan suara; suara latar yang keras bisa ikut ditangkap.
+- Mode Instan tidak memberi tanda baca, dan bisa salah mengira bahasa (suara robot Indonesia pernah terbaca sebagai Thai).
+- Terjemahan hanya ke Inggris dan kualitas model Base sedang saja.
+- Tidak ada terjemahan Jepang ke Indonesia atau bahasa tujuan lain.
 
 ## Pengujian
-Dilakukan (Linux, 1 core):
-- `cargo test`: 6 lulus, termasuk pemotong kalimat.
-- Browser Chromium dengan mikrofon tiruan: mulai, proses whisper, berhenti, kirim teks ke overlay, simpan template, pengaturan tetap ada setelah menyimpan interaksi, hitungan Browser Source.
-  Memakai **model uji kosong**, jadi ketepatan transkripsi belum diuji.
+Di Linux 1 core dengan model asli dan suara sintetis bahasa Indonesia:
+- Kata muncul sekitar tiap 0,3 detik; proses terlama per potongan 61-156 ms; kalimat uji tepat.
+- Mode Whisper dan terjemahan ke Inggris berjalan.
+- `cargo test`: 6 lulus.
 
-Belum dilakukan: build Windows, izin mikrofon di jendela aplikasi (WebView2), OBS, TikTok Live Studio, model asli, latensi, CPU/RAM, terjemahan.
+Belum diuji: build Windows, mikrofon dan suara asli, OBS, TikTok Live Studio.

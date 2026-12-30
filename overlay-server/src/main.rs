@@ -9,6 +9,8 @@ mod youtube;
 mod tts;
 mod tiktok;
 mod subtitle;
+mod gemini;
+mod obs;
 use gifthist::{History, YtGift};
 use serde_json::{json, Map, Value};
 use std::{collections::{HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, sync::{mpsc, Arc, Mutex}, thread, time::Duration};
@@ -166,7 +168,19 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
         "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]), _ => None,
     };
-    if let Some(p) = page { return file(&mut c, public.join(p)) }
+    if let Some(p) = page {
+        // beri tahu di layar, jangan kosong diam-diam
+        if p.ends_with(".html") && !public.join(p).exists() {
+            let msg = format!("<meta charset=utf-8><body style='font:24px sans-serif;color:#fff;background:#b00020;padding:20px'>StreamFinity: file <b>public/{p}</b> tidak ada di folder StreamFinity.exe</body>");
+            return reply(&mut c, 200, "text/html; charset=utf-8", msg.as_bytes());
+        }
+        return file(&mut c, public.join(p));
+    }
+    if path == "/api/obs" {
+        let missing: Vec<&str> = ["overlay.html", "stats.html", "roll.js", "icon.png", "tt.png", "yt.png", "ig.png"].into_iter().filter(|f| !public.join(f).exists()).collect();
+        let v = json!({"dir": app.data.join("obs").display().to_string(), "missing": missing, "folder": public.display().to_string(), "key": gemini::key(&app.data).is_some()});
+        return reply(&mut c, 200, "application/json", v.to_string().as_bytes());
+    }
     if path.starts_with("/media/") {
         let d = decode(path);
         let name = d.rsplit(['/', '\\']).next().unwrap_or("");
@@ -237,6 +251,15 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         return match app.sub_selftest(&body, &client) { Ok(t) => reply(&mut c, 200, "text/plain; charset=utf-8", t.as_bytes()), Err(e) => reply(&mut c, 400, "text/plain; charset=utf-8", e.as_bytes()) };
     }
     let v: Value = match serde_json::from_slice(if body.is_empty() { b"{}" } else { &body }) { Ok(v) => v, Err(e) => return reply(&mut c, 400, "text/plain", e.to_string().as_bytes()) };
+    if path == "/api/subtitle/key" {
+        let model = v["model"].as_str().unwrap_or(gemini::MODEL);
+        return match gemini::set_key(&app.data, v["key"].as_str().unwrap_or("").trim(), model) { Ok(()) => reply(&mut c, 200, "text/plain; charset=utf-8", b"ok"), Err(e) => reply(&mut c, 400, "text/plain; charset=utf-8", e.as_bytes()) };
+    }
+    if path == "/api/obs/open" {
+        #[cfg(windows)]
+        let _ = std::process::Command::new("explorer").arg(app.data.join("obs")).spawn();
+        return reply(&mut c, 200, "application/json", b"{}");
+    }
     match path {
         "/api/chat/style" => {
             let mut h = app.hub.lock().unwrap();
@@ -352,6 +375,7 @@ fn main() -> std::io::Result<()> {
         ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
     ];
     for (name, body) in pages { if let Err(e) = fs::write(public.join(name), body) { eprintln!("Gagal memperbarui {name}: {e}") } }
+    obs::write(&data);
     let mut style = json!({"showViewers":true,"showLikes":true,"showTotal":true,"showFans":true,"weight":400,"ytMode":"live","bg":0.7,"size":15,"member":true,"follow":true,"share":true});
     if let Some(c) = fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) { merge(&mut style, &c["chatStyle"]) }
     let mut style = style.as_object().cloned().unwrap_or_default();

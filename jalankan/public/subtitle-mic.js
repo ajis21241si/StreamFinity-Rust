@@ -1,6 +1,6 @@
-// AudioWorklet: kumpulkan 250 ms audio mono, kirim sebagai PCM16 beserta puncak volumenya
+// AudioWorklet: kumpulkan 100 ms audio mono, kirim sebagai PCM16 beserta puncak volumenya
 registerProcessor("sf-mic", class extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = new Int16Array(4000); this.n = 0; this.peak = 0; }
+  constructor() { super(); this.buf = new Int16Array(1600); this.n = 0; this.peak = 0; }
   process([input]) {
     for (const x of input[0] || []) {
       this.peak = Math.max(this.peak, Math.abs(x));

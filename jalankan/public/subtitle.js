@@ -6,14 +6,14 @@ export const DEFAULT = {
   bg: false, bgColor: "#000000", bgOpacity: 60, padding: 14, radius: 14, bgFixed: false, bgBlur: 0,
   glow: false, glowColor: "#1d6bff", glowIntensity: 2, glowSpread: 12, glowOpacity: 90,
   x: 50, y: 88,
-  hold: 4, fade: 400, reveal: false, highlight: false, highlightColor: "#ffd60a", color2: "", trColor: "#cfe0ff", trSize: 70,
+  hold: 4, fade: 400, reveal: false, per: "word", spoken: true, highlightColor: "#ffd60a", color2: "", trColor: "#cfe0ff", trSize: 70,
   anim: "fade", exit: "fade", duration: 250, delay: 0, easing: "ease-out", intensity: 1,
 };
 export const TEMPLATES = {
   "Minimal White": { outline: false, shadowBlur: 6 },
-  "Bold Streamer": { size: 60, upper: true, outlineWidth: 7, highlight: true, anim: "pop" },
+  "Bold Streamer": { size: 60, upper: true, outlineWidth: 7, spoken: true, anim: "pop" },
   "Gaming Neon": { color: "#e8fbff", outlineColor: "#0a1a40", glow: true, glowColor: "#00e5ff", anim: "neon" },
-  "TikTok Modern": { size: 56, highlight: true, highlightColor: "#fe2c55", outlineWidth: 5, anim: "word", y: 72 },
+  "TikTok Modern": { size: 56, spoken: true, highlightColor: "#fe2c55", outlineWidth: 5, anim: "word", y: 72 },
   "YouTube Clean": { font: "Roboto", weight: 500, size: 40, outline: false, shadow: false, bg: true, bgOpacity: 75, radius: 4, padding: 8, anim: "none" },
   "Glassmorphism": { outline: false, bg: true, bgColor: "#ffffff", bgOpacity: 16, bgBlur: 14, radius: 22, padding: 20 },
   "Black Outline": { outlineWidth: 9, shadow: false },
@@ -50,7 +50,7 @@ const rgba = (hex, pct) => hex + Math.round(Math.max(0, Math.min(100, pct)) * 2.
 
 /** host: elemen berukuran resolusi target (px asli). Mengembalikan pengendali subtitle. */
 export function createStage(host) {
-  let s = { ...DEFAULT }, id = null, text = "", tr = "", display = "both", timer = 0, leaving = null;
+  let s = { ...DEFAULT }, done = false, id = null, text = "", tr = "", display = "both", timer = 0, leaving = null;
   const box = document.createElement("div"), a = document.createElement("div"), b = document.createElement("div");
   box.append(a, b);
   host.append(box);
@@ -74,7 +74,7 @@ export function createStage(host) {
   }
   function colour(w) {
     const second = w.parentNode === b;
-    const last = s.highlight && !second && w === a.lastElementChild;
+    const last = s.spoken && !done && !second && w === a.lastElementChild; // kata yang sedang diucapkan
     const gradient = s.color2 && !second && !last;
     Object.assign(w.style, {
       display: "inline-block",
@@ -99,7 +99,10 @@ export function createStage(host) {
     let n = 0;
     words.slice(skip).forEach((word, i) => {
       let w = el.children[i];
-      if (w?.textContent.trimEnd() === word) return;
+      const old = w?.textContent.trimEnd();
+      if (old === word) return;
+      // kata yang baru setengah terdengar: lanjutkan tanpa animasi ulang agar tidak berkedip
+      if (old && word.startsWith(old)) return void (w.textContent = word + " ");
       const fresh = document.createElement("span");
       fresh.textContent = word + " ";
       fresh.style.whiteSpace = "pre";
@@ -135,11 +138,14 @@ export function createStage(host) {
   return {
     style(next, mode) { s = { ...DEFAULT, ...next }; display = mode || display; paint(); draw(); },
     show(m) {
+      if (s.per === "sentence" && m.text !== undefined && !m.final) return;
+      if (m.id < id) return; // rapian Gemini yang terlambat tidak menimpa kalimat baru
       if (m.text !== undefined && m.id !== id) { clear(); id = m.id; }
       else if (m.id !== id) return; // terjemahan untuk kalimat yang sudah lewat
       leaving?.cancel(); leaving = null; clearTimeout(timer);
       if (m.text !== undefined) text = m.text;
       if (m.tr !== undefined) tr = m.tr;
+      done = !!m.final;
       if (!text && !tr) return clear();
       draw();
       if (m.final) timer = setTimeout(leave, s.hold * 1000);
