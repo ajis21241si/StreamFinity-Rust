@@ -6,13 +6,8 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      # exe harus jalan di PC lain: jangan optimasi khusus CPU mesin build (cukup AVX2)
-      GGML_NATIVE: "OFF"
-      GGML_AVX: "ON"
-      GGML_AVX2: "ON"
-      GGML_FMA: "ON"
-      GGML_F16C: "ON"
-      GGML_AVX512: "OFF"
+      # pustaka sherpa-onnx untuk Windows memakai CRT statis
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add wasm32-unknown-unknown
