@@ -1,16 +1,25 @@
-//! Tes performa: 4 susunan jendela chat, pengguna menggeser, hasil ditulis ke tes-performa.txt
+//! Tes performa: jendela chat yang sebenarnya digeser lalu tiap fitur tampilan diuji, hasil ke tes-performa.txt
 use std::{path::Path, time::{Duration, Instant}};
-/// (nama, transparan, GPU)
-const VARIANTS: [(&str, bool, bool); 4] = [("A transparan + GPU", true, true), ("B transparan tanpa GPU", true, false), ("C berbingkai + GPU", false, true), ("D berbingkai tanpa GPU", false, false)];
-const SECONDS: u64 = 15;
 
 pub fn run_all(data: &Path) {
     let report = data.join("tes-performa.txt");
-    let _ = std::fs::write(&report, "Tes performa Stream Chat (otomatis). geser = gerak jendela saat ditarik; frame = jeda gambar halaman.\r\n\r\n");
-    for i in 0..VARIANTS.len() {
-        let _ = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg("--tes-jendela").arg(data).arg(i.to_string()).status());
-    }
+    let _ = std::fs::write(&report, "Tes performa StreamFinity\r\n\r\n");
+    let _ = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg("--tes-jendela").arg(data).arg("0").status());
     let _ = std::process::Command::new("notepad").arg(&report).spawn();
+}
+
+/// Pemakaian RAM semua proses aplikasi dan WebView2-nya
+#[cfg(windows)]
+fn memory() -> String {
+    use std::os::windows::process::CommandExt;
+    let Ok(out) = std::process::Command::new("tasklist").args(["/fo", "csv", "/nh"]).creation_flags(0x0800_0000).output() else { return "tidak diketahui".into() };
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let total = |image: &str| -> u64 {
+        text.lines().filter(|l| l.to_lowercase().starts_with(image))
+            .filter_map(|l| l.rsplit("\",\"").next()?.chars().filter(char::is_ascii_digit).collect::<String>().parse::<u64>().ok())
+            .sum::<u64>() / 1024
+    };
+    format!("StreamFinity {} MB, WebView2 {} MB (WebView2 bisa termasuk milik aplikasi lain)", total("\"streamfinity"), total("\"msedgewebview2"))
 }
 
 /// Menarik jendela dengan mouse sungguhan, memutar 10 detik, dan mengukur seberapa jauh jendela tertinggal
@@ -58,25 +67,21 @@ fn auto_drag(hwnd: isize, framed: bool) -> String {
 }
 
 #[cfg(windows)]
-pub fn window(data: &Path, i: usize) -> ! {
+pub fn window(data: &Path, _: usize) -> ! {
     use std::io::Write;
     use tao::{dpi::{LogicalPosition, LogicalSize}, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder}, platform::windows::WindowBuilderExtWindows, window::WindowBuilder};
     use tao::platform::windows::WindowExtWindows;
     use wry::WebViewBuilderExtWindows;
-    let (name, clear, gpu) = VARIANTS[i.min(3)];
     let lp = EventLoopBuilder::<String>::with_user_event().build();
-    let mut b = WindowBuilder::new().with_title(format!("TES {}/4 otomatis - jangan sentuh mouse", i + 1)).with_inner_size(LogicalSize::new(440.0, 700.0)).with_position(LogicalPosition::new(200.0, 80.0)).with_always_on_top(true);
+    let clear = !data.join("chat-tanpa-transparan.txt").exists();
+    let mut b = WindowBuilder::new().with_title("Tes performa - jangan sentuh mouse").with_inner_size(LogicalSize::new(440.0, 700.0)).with_position(LogicalPosition::new(200.0, 80.0)).with_always_on_top(true);
     if clear { b = b.with_decorations(false).with_undecorated_shadow(false).with_transparent(true).with_no_redirection_bitmap(true) }
     let win = b.build(&lp).expect("jendela tes");
-    let script = format!(r#"addEventListener('pointerdown',e=>{{if(e.button===0)window.ipc.postMessage('drag')}},true);
-addEventListener('load',()=>{{const n=document.createElement('div');n.textContent='TES {}/4 otomatis: jangan sentuh mouse ({} detik). Esc = batal';n.style.cssText='pointer-events:none;position:fixed;top:40%;left:8%;right:8%;padding:16px;background:#c00;color:#fff;font:bold 18px sans-serif;text-align:center;z-index:99';document.body.append(n);
-const g=[];let last=performance.now();const t0=last;const tick=t=>{{g.push(t-last);last=t;if(t-t0<{}000)requestAnimationFrame(tick);else{{g.sort((a,b)=>a-b);let r='tidak diketahui';try{{const x=document.createElement('canvas').getContext('webgl'),d=x.getExtension('WEBGL_debug_renderer_info');r=x.getParameter(d.UNMASKED_RENDERER_WEBGL)}}catch(e){{}}
-window.ipc.postMessage('hasil:frame rata2 '+(g.reduce((a,b)=>a+b,0)/g.length).toFixed(0)+' ms, 95% di bawah '+g[Math.floor(g.length*0.95)].toFixed(0)+' ms, terburuk '+g[g.length-1].toFixed(0)+' ms, macet(>50ms) '+g.filter(x=>x>50).length+'x | grafis: '+r)}}}};requestAnimationFrame(tick)}});"#, i + 1, SECONDS, SECONDS);
-    let mut ctx = wry::WebContext::new(Some(data.join(if gpu { "tes-gpu" } else { "tes-tanpa-gpu" })));
+    let mut ctx = wry::WebContext::new(Some(data.join("tes-profil")));
     let proxy = lp.create_proxy();
-    let args = format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection{}", if gpu { "" } else { " --disable-gpu --disable-gpu-compositing" });
-    let _view = wry::WebViewBuilder::with_web_context(&mut ctx).with_url("http://localhost:3777/chat?app=1").with_initialization_script(&script).with_transparent(clear)
-        .with_additional_browser_args(args).with_ipc_handler(move |r| { let _ = proxy.send_event(r.body().clone()); }).build(&win).expect("WebView2");
+    let _view = wry::WebViewBuilder::with_web_context(&mut ctx).with_url("http://localhost:3777/chat?app=1").with_initialization_script(include_str!("tes.js")).with_transparent(clear)
+        .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --disable-gpu-compositing --disable-frame-rate-limit --disable-gpu-vsync")
+        .with_ipc_handler(move |r| { let _ = proxy.send_event(r.body().clone()); }).build(&win).expect("WebView2");
     let (report, start) = (data.join("tes-performa.txt"), Instant::now());
     let (tx, rx) = std::sync::mpsc::channel();
     let (hwnd, framed) = (win.hwnd() as isize, !clear);
@@ -85,13 +90,13 @@ window.ipc.postMessage('hasil:frame rata2 '+(g.reduce((a,b)=>a+b,0)/g.length).to
         *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
         let finish = |page: &str| {
             let geser = rx.recv_timeout(Duration::from_secs(8)).unwrap_or_else(|_| "tidak selesai".into());
-            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&report) { let _ = write!(f, "{name}\r\n  geser: {geser}\r\n  {page}\r\n\r\n"); }
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&report) { let _ = write!(f, "geser jendela: {geser}\r\n  {page}\r\n\r\nRAM: {}\r\n", memory()); }
         };
         match event {
             Event::UserEvent(m) if m == "drag" => { let _ = win.drag_window(); }
             Event::UserEvent(m) => if let Some(page) = m.strip_prefix("hasil:") { finish(page); *flow = ControlFlow::Exit },
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { finish("ditutup sebelum selesai"); *flow = ControlFlow::Exit }
-            _ => if start.elapsed() > Duration::from_secs(SECONDS + 10) { finish("halaman tidak memberi hasil"); *flow = ControlFlow::Exit }
+            _ => if start.elapsed() > Duration::from_secs(90) { finish("halaman tidak memberi hasil"); *flow = ControlFlow::Exit }
         }
     })
 }

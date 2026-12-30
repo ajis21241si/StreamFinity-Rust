@@ -98,12 +98,22 @@ impl App {
         }
     }
 }
+/// cari data orang di mana pun letaknya (share / posting ulang kadang tidak menaruhnya di "user")
+fn find_user(v: &Value) -> Option<&Value> {
+    let named = |k: &str| v[k].as_str().is_some_and(|x| !x.is_empty());
+    if named("nickname") || named("displayId") { return Some(v) }
+    match v {
+        Value::Object(o) => o.values().find_map(find_user),
+        Value::Array(a) => a.iter().find_map(find_user),
+        _ => None,
+    }
+}
 fn chat(kind: &str, m: &Value) -> Value {
-    let u = &m["user"];
+    let u = find_user(&m["user"]).or_else(|| if kind == "share" { find_user(&m["common"]["displayText"]) } else { None }).unwrap_or(&m["user"]);
     let name = first(&[&u["nickname"], &u["displayId"]]);
     let mut r = json!({"platform":"tt","kind":kind,"id":s(&m["common"]["msgId"]),"name":if name.is_empty() { "Penonton".into() } else { name },
         "avatar":s(&u["avatarThumb"]["urlList"][0]),"text":"","level":num(&u["fansClub"]["data"]["level"])});
-    let text = match kind { "member" => "bergabung", "follow" => "mulai mengikuti", "share" => "membagikan live", "sub" => "berlangganan (membership)", _ => "" };
+    let text = match kind { "member" => "bergabung", "follow" => "mulai mengikuti", "share" if format!("{}{}", m["common"]["displayText"]["key"], m["common"]["displayText"]["displayType"]).to_lowercase().contains("repost") => "memposting ulang LIVE", "share" => "membagikan LIVE", "sub" => "berlangganan (membership)", _ => "" };
     r["text"] = text.into();
     if kind == "chat" {
         r["text"] = m["content"].clone();

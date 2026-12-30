@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>StreamFinity</title><link rel="icon" href="/icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#0b111c;--line:#1d2a42;--blue:#1d6bff;--white:#fff;--mute:#9aa8c0}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1100px;padding:24px;background:var(--bg);color:var(--white);font:14px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+h2{font-size:28px;font-weight:800;margin:0 0 16px;border-left:6px solid var(--blue);padding-left:12px}h3{margin:0 0 12px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 14px}
+button{cursor:pointer;font-weight:600}button:hover{border-color:var(--blue)}:focus-visible{outline:2px solid var(--white)}
+.on,.add{background:var(--blue);border-color:var(--blue)}.white{background:var(--white);color:#000}.del{color:#ff6b6b}.off{background:#e5484d;border-color:#e5484d;color:#fff}.sfx{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px}.sfx div{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:3px 0}.sfx label{display:flex;gap:10px;align-items:center;flex:1;margin:0;font-weight:400}.sfx input[type=radio]{width:auto;margin:0;flex:none}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);flex:none}
+.bar,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.grow{flex:1;min-width:180px}small{color:var(--mute)}img{width:30px;height:30px;vertical-align:middle;object-fit:contain}
+dialog{background:#05080f;color:var(--white);border:1px solid var(--blue);border-radius:18px;padding:24px;width:min(640px,94vw)}dialog::backdrop{background:#000c}
+dialog label{display:block;margin:14px 0 6px;font-weight:600}dialog input:not([type=checkbox]),dialog select,dialog textarea{width:100%}
+.checks{max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 12px}.checks label{display:flex;gap:10px;align-items:center;margin:8px 0;font-weight:400}
+.keys{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#gl{max-height:260px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:8px}#gl button{text-align:left;font-weight:400}
+#toast{position:fixed;inset:auto auto 24px 50%;transform:translateX(-50%);margin:0;border:0;border-radius:12px;padding:12px 22px;max-width:92vw;width:max-content;color:#fff;font-weight:600}
+#toast.ok{background:#15803d}#toast.wait{background:#1d6bff}#toast.fail{background:#c62828}
+.head{display:flex;align-items:center;gap:14px;margin:0 0 18px;flex-wrap:wrap}.head img{width:56px;height:56px}.head i{width:2px;height:34px;background:var(--line)}.head b{font-size:28px;font-weight:800;flex:1}
+#chatbtn:disabled{opacity:.4;cursor:not-allowed}.conns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}.conn>div{display:flex;gap:6px;align-items:center}.conn input{flex:1;min-width:0;width:0;padding:9px 10px}.conn button{padding:9px 10px}.conn small{display:block;margin-top:4px}@media(max-width:820px){.conn>div{flex-wrap:wrap}.conn input{flex:1 1 60%}.conn button{flex:1 0 100%}}.conn .ico{width:26px;height:26px}body{overflow-x:hidden;overflow-wrap:anywhere}
+dialog[open]{display:flex;flex-direction:column;height:min(720px,90vh);padding:0;overflow:hidden}
+dialog h3{margin:0;padding:18px 24px;border-bottom:1px solid var(--line)}
+.body{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 24px 18px;min-height:0}
+dialog .foot{margin:0;padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap}
+input[type=file]{max-width:100%}
+#log{max-height:140px;overflow:auto;color:var(--mute)}
+[hidden]{display:none!important}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}.menu button{padding:14px;font-size:17px;font-weight:800}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.card h3{margin:0 0 2px;font-size:17px}.card>small{display:block;margin-bottom:10px}
+.card label{display:flex;gap:10px;align-items:center;margin:10px 0}.card label span{width:110px}.card input[type=range],.card select{flex:1;min-width:0;accent-color:var(--blue)}
+.copy{display:flex;gap:8px;margin-top:12px}.copy input{flex:1;min-width:0}
+</style>
+<header class="head"><img src="/icon.png" alt=""><i></i><b>StreamFinity <small style="font-size:12px;border:1px solid var(--blue);border-radius:6px;padding:2px 8px;vertical-align:middle">BETA</small></b><button id="perfbtn" style="margin-left:auto;margin-right:8px">Tes Performa</button><button id="chatbtn" class="on" disabled>💬 Stream Chat</button></header>
+<div class="conns">
+<div class="conn"><div><img class="ico" src="/tt.png" alt="TikTok"><input id="user" placeholder="@username TikTok" aria-label="@username TikTok"><button id="con" class="on">Connect</button></div><small id="st"></small></div>
+<div class="conn"><div><img class="ico" src="/yt.png" alt="YouTube"><input id="yt" placeholder="@username / link YT" aria-label="@username / link YT"><button id="ycon" class="on">Connect</button></div><small id="yst"></small></div>
+<div class="conn"><div><img class="ico" src="/ig.png" alt="Instagram"><input id="ig" placeholder="@username / link IG" aria-label="@username / link IG"><button id="icon" class="on">Connect</button></div><small id="ist"></small></div>
+</div>
+<nav class="menu"><button id="m-int" class="on">⚡ Fitur Interaksi</button><button id="m-chat">💬 Fitur Stream Chat</button></nav>
+<section id="int">
+<div class="bar" id="tabs"></div>
+<div class="bar"><input id="find" class="grow" placeholder="Cari..."><button id="pick">Pilih</button><button id="rm" class="del"></button><button id="sort">Urutkan A-Z</button><button id="new" class="add"></button></div>
+<div id="list"></div><h4>Log aktivitas</h4><p><small>Catatan yang terjadi: siapa yang follow atau kirim gift, dan pesan error. Lihat di sini kalau interaksi tidak jalan.</small></p><div id="log"></div>
+</section>
+<section id="sc" hidden><div class="cards">
+<div class="card"><h3>Jendela chat melayang</h3><small>Berlaku untuk jendela yang dibuka lewat tombol 💬 Stream Chat di kanan atas. Ctrl+Shift+L untuk kunci atau buka kunci.</small>
+<label><span>Latar</span><input id="bg" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+<label><span>Ukuran huruf</span><input id="size" type="range" min="12" max="30" value="15"></label>
+<label><span>Ketebalan</span><input id="weight" type="range" min="300" max="800" step="100" value="400"></label>
+<label><input type="checkbox" id="appStripe" checked> Warna selang-seling tiap komentar dan gift</label></div>
+<div class="card"><h3>Pesan yang ditampilkan</h3><small>Berlaku untuk jendela chat dan overlay.</small>
+<label><input type="checkbox" id="member" checked> Penonton bergabung</label>
+<label><input type="checkbox" id="follow" checked> Follow</label>
+<label><input type="checkbox" id="share" checked> Berbagi dan posting ulang</label>
+<label><span>Chat YouTube</span><select id="ytMode"><option value="live">Semua pesan</option><option value="top">Chat teratas</option></select></label></div>
+<div class="card"><h3>Overlay chat (OBS)</h3><small>Pilih gaya komentar di overlay. Boleh salah satu, keduanya, atau tidak sama sekali.</small>
+<label><input type="checkbox" id="ovStroke"> Teks dengan garis tepi (stroke)</label>
+<label><input type="checkbox" id="ovStripe"> Warna latar selang-seling</label>
+<div class="copy"><input id="link" readonly aria-label="Link overlay chat"><button id="copy">Salin</button></div></div>
+<div class="card"><h3>Overlay statistik (OBS)</h3><small>Angka yang ditampilkan di overlay.</small>
+<label><input type="checkbox" id="showViewers" checked> Penonton</label>
+<label><input type="checkbox" id="showLikes" checked> Like</label>
+<label><input type="checkbox" id="showTotal" checked> Total views</label>
+<label><input type="checkbox" id="showFans" checked> Subscriber / Followers</label>
+<div class="copy"><input id="link2" readonly aria-label="Link overlay statistik"><button id="copy2">Salin</button></div></div>
+</div></section>
+<dialog id="dlg"></dialog><dialog id="kd"></dialog><div id="toast" popover="manual" role="status"></div>
+<script type="module">import init from "/ui-stats.js"; init();</script>

@@ -1,0 +1,72 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><title>Stream Chat - Live Chat</title>
+<style>
+:root{color-scheme:dark;--a:.7}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:#fff;font:14px "Segoe UI",sans-serif}
+body{display:flex;flex-direction:column;text-shadow:0 1px 3px #000}
+html{background:rgba(0,0,0,.004)}body.app{background:rgba(6,12,28,var(--a));border-radius:8px}
+body.app::after{content:"";position:fixed;inset:1px;border:1.5px solid rgba(29,107,255,var(--a));border-radius:8px;pointer-events:none;z-index:8}
+body.app #chat{margin-bottom:5px}
+#top{padding:8px 10px;-webkit-app-region:drag}
+button,input,select,label,#panel{-webkit-app-region:no-drag}
+.row{display:flex;gap:7px;align-items:center;margin-top:7px}.row:first-child{margin:0}.row b{flex:1;font-size:15px}
+button,input:not([type]),input[readonly],select{border:0;border-radius:6px;font:inherit;color:#fff;padding:5px 10px;background:rgba(29,107,255,.3)}
+button{cursor:pointer}button:hover{background:#1d6bff}
+input:not([type]),input[readonly]{flex:1;min-width:0}option{background:#0b111c}
+input[type=range]{flex:1;min-width:0}
+.ico{width:22px;height:22px;object-fit:contain}.ico.logo{width:30px;height:30px}
+input[type=checkbox],input[type=range]{accent-color:#1d6bff}
+small{display:block;color:#cdd1e4}small:empty{display:none}
+#stats{margin-top:8px;font-variant-numeric:tabular-nums}
+.st{display:grid;grid-template-columns:34px;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center;border-top:1px solid rgba(90,150,255,.35);padding:4px 0}
+.st div{padding-left:10px;border-left:1px solid rgba(90,150,255,.35);font-size:17px;font-weight:700;line-height:1.15}
+.st .cap{display:block;font-size:11px;font-weight:400;color:#aeb6c8}
+#panel{margin-top:10px;padding:9px;border-radius:7px;background:rgba(29,107,255,.14);max-height:55vh;overflow-y:auto}
+#panel label{display:flex;gap:4px;align-items:center}#panel .row>label.k{width:74px}
+#chat{overflow-anchor:none;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding:0 8px 8px}
+::-webkit-scrollbar{width:8px;background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,calc(var(--a)*.35));border-radius:8px}
+#chat>:first-child{margin-top:auto}
+.m{flex-shrink:0;margin-top:6px;padding:3px 8px;border-radius:6px;overflow-wrap:anywhere;}
+.m img.em{height:1.5em;width:1.5em;margin:0 2px}.m img.em.big{height:3.5em;width:3.5em}.m img{height:1.3em;width:1.3em;vertical-align:middle;margin-right:6px}.m b,.lv{margin-right:6px}.av{border-radius:50%}.m b{font-weight:700}
+.rz{position:fixed;-webkit-app-region:no-drag;z-index:9}
+.d{display:inline-block;height:1.2em;line-height:1.2em;overflow:hidden;vertical-align:bottom}.d i{display:block;font-style:normal;white-space:pre;transition:transform .6s ease}.num{display:block}
+.lv{background:#1d6bff;border-radius:9px;padding:0 7px;font-size:.8em;font-weight:700;white-space:nowrap}
+.gift{background:rgba(214,140,0,.8)}.sub{background:rgba(20,140,70,.8)}.member,.follow,.share{opacity:.75;font-size:.85em}
+#down{align-self:center;margin:4px}
+body:not(.app) .ui{display:none!important}body:not(.app) #chat::-webkit-scrollbar{display:none}
+body.locked #top button{visibility:hidden}
+#hist{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 10px 8px}
+#gtotal{padding:7px 0;font-weight:700;border-bottom:1px solid rgba(90,150,255,.35)}
+#glist{flex:1;min-height:0;overflow-y:auto}
+.gr{display:flex;gap:8px;align-items:center;padding:6px 2px;border-bottom:1px solid rgba(90,150,255,.2)}
+.gr>img{width:18px;height:18px;object-fit:contain;flex-shrink:0}.gr>img.gi{width:32px;height:32px}
+.gr .who{flex:1;min-width:0;overflow-wrap:anywhere}.gr .who b{display:block}.gr small{font-size:11px;color:#aeb6c8}
+.gr .amt{text-align:right;white-space:nowrap;font-weight:700;color:#ffd35c;font-variant-numeric:tabular-nums}
+#glist>button{display:block;margin:8px auto}
+body.hist #chat,body.hist #down{display:none!important}
+[hidden]{display:none!important}
+/* overlay OBS: kotak 400x600, pesan panjang turun ke bawah */
+body:not(.app){width:400px;height:600px;max-width:100vw;max-height:100vh}
+/*ringan*/
+/*baris-v1*/
+.m.share,.m.follow{opacity:.95}
+body.app{text-shadow:none}body.app .d i{transition:none}body.app .m{contain:content}
+body.stripe .m.z0,body.stripe .gr.z0{background:rgba(255,255,255,.04)}body.stripe .m.z1,body.stripe .gr.z1{background:rgba(255,255,255,.11)}
+body.stripe .m.gift.z0{background:rgba(214,140,0,.28)}body.stripe .m.gift.z1{background:rgba(214,140,0,.40)}
+body.stripe .m.sub.z0{background:rgba(20,140,70,.28)}body.stripe .m.sub.z1{background:rgba(20,140,70,.40)}
+.gr{border-radius:6px;padding-left:6px;padding-right:6px}
+body.stroke .m{-webkit-text-stroke:4px #000;paint-order:stroke fill;text-shadow:none}
+</style>
+<div id="top" class="ui">
+  <div class="row"><img class="ico logo" src="/icon.png" alt=""><b>Stream Chat</b><button id="lock" title="Ctrl+Shift+L">Kunci</button><button id="min" aria-label="Kecilkan">–</button><button id="close" aria-label="Tutup">✕</button></div>
+  <small id="s-tt"></small><small id="s-yt"></small><small id="s-ig"></small>
+  <div class="row"><button id="stbtn" aria-controls="stats" style="flex:1"></button><button id="gbtn" aria-controls="hist" aria-expanded="false" style="flex:1">🎁 Riwayat gift</button></div>
+  <div id="stats" hidden></div>
+</div>
+<div id="hist" class="ui" hidden>
+  <div class="row"><select id="gfilter" aria-label="Saring riwayat" style="flex:1"><option value="all">Semua platform</option><option value="tt">TikTok</option><option value="yt">YouTube</option></select><button id="gclear">Hapus riwayat</button></div>
+  <div id="gtotal"></div>
+  <div id="glist"></div>
+</div>
+<div id="chat"></div>
+<button id="down" class="ui" hidden>Ke chat terbaru</button>
+<script type="module">import init from "/ui-stats.js"; init();</script>

@@ -323,6 +323,14 @@ fn main() -> std::io::Result<()> {
     let root = args.next().map(PathBuf::from).or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into());
     let data = args.next().map(PathBuf::from).or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("StreamFinity"))).unwrap_or_else(|| root.join("data"));
     fs::create_dir_all(data.join("media"))?;
+    // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
+    let public = root.join("public");
+    fs::create_dir_all(&public)?;
+    let pages: [(&str, &[u8]); 4] = [
+        ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
+        ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
+    ];
+    for (name, body) in pages { if let Err(e) = fs::write(public.join(name), body) { eprintln!("Gagal memperbarui {name}: {e}") } }
     let mut style = json!({"showViewers":true,"showLikes":true,"showTotal":true,"showFans":true,"weight":400,"ytMode":"live","bg":0.7,"size":15,"member":true,"follow":true,"share":true});
     if let Some(c) = fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) { merge(&mut style, &c["chatStyle"]) }
     let mut style = style.as_object().cloned().unwrap_or_default();
