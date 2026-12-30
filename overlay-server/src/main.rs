@@ -9,6 +9,7 @@ mod instagram;
 mod youtube;
 mod tts;
 mod tiktok;
+mod subtitle;
 use gifthist::{History, YtGift};
 use serde_json::{json, Map, Value};
 use std::{collections::{HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, sync::{mpsc, Arc, Mutex}, thread, time::Duration};
@@ -17,10 +18,12 @@ use std::{collections::{HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, W
 struct Hub {
     chat: Vec<mpsc::Sender<String>>,
     screens: Vec<(u64, i64, mpsc::Sender<String>)>,
+    /// penonton subtitle: (overlay OBS?, pengirim)
+    subs: Vec<(bool, mpsc::Sender<String>)>, sub_status: Value,
     log: VecDeque<Value>, seen: HashSet<String>, seen_order: VecDeque<String>, seq: i64, next: u64,
     stats: Map<String, Value>, status: Map<String, Value>, style: Map<String, Value>,
 }
-struct App { hub: Mutex<Hub>, gifts: History, root: PathBuf, data: PathBuf, keys: Mutex<actions::Keys>, tt: Mutex<(String, bool, bool)>, gen: std::sync::atomic::AtomicU64, yt: Mutex<(String, bool, bool)>, yt_gen: std::sync::atomic::AtomicU64, ig: Mutex<(String, bool, bool)>, ig_gen: std::sync::atomic::AtomicU64, rt: tokio::runtime::Runtime }
+struct App { hub: Mutex<Hub>, gifts: History, root: PathBuf, data: PathBuf, keys: Mutex<actions::Keys>, tt: Mutex<(String, bool, bool)>, gen: std::sync::atomic::AtomicU64, yt: Mutex<(String, bool, bool)>, yt_gen: std::sync::atomic::AtomicU64, ig: Mutex<(String, bool, bool)>, ig_gen: std::sync::atomic::AtomicU64, rt: tokio::runtime::Runtime, mic: Mutex<Option<mpsc::SyncSender<Vec<f32>>>> }
 
 fn ev(name: &str, v: &Value) -> String { format!("event: {name}\ndata: {v}\n\n") }
 fn chat_msg(m: &Value) -> String { format!("id: {}\nevent: chat\ndata: {m}\n\n", m["seq"]) }
@@ -30,6 +33,11 @@ fn merge(to: &mut Value, from: &Value) {
 }
 impl Hub {
     fn all(&mut self, s: String) { self.chat.retain(|c| c.send(s.clone()).is_ok()) }
+    fn subtitle(&mut self, s: String) { self.subs.retain(|c| c.1.send(s.clone()).is_ok()) }
+    fn overlays(&mut self) {
+        let n = self.subs.iter().filter(|c| c.0).count();
+        self.subtitle(ev("clients", &json!(n)))
+    }
     fn online(&self) -> Value {
         let mut v: Vec<i64> = vec![];
         for s in &self.screens { if s.1 != 0 && !v.contains(&s.1) { v.push(s.1) } }
@@ -155,7 +163,8 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let public = app.root.join("public");
     let page = match path {
-        "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"),
+        "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"),
+        "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
         "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]), _ => None,
     };
     if let Some(p) = page { return file(&mut c, public.join(p)) }
@@ -191,6 +200,23 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         }
         return stream(&mut c, rx);
     }
+    if path == "/subtitle-events" {
+        let overlay = query != "editor=1";
+        let (tx, rx) = mpsc::channel();
+        {
+            let style = app.sub_config();
+            let mut h = app.hub.lock().unwrap();
+            let _ = tx.send(ev("style", &style));
+            let _ = tx.send(ev("status", &h.sub_status));
+            h.subs.push((overlay, tx));
+            h.overlays();
+        }
+        let res = stream(&mut c, rx);
+        // ping terakhir gagal = penerima sudah dibuang, lalu hitung ulang
+        let mut h = app.hub.lock().unwrap(); h.subtitle(": x\n\n".into()); h.overlays();
+        return res;
+    }
+    if path == "/api/subtitle/config" && method == "GET" { return reply(&mut c, 200, "application/json", app.sub_config().to_string().as_bytes()) }
     if path == "/tts" {
         let param = |k: &str| query.split('&').find_map(|q| q.strip_prefix(k)).map(|v| decode(&v.replace('+', " "))).unwrap_or_default();
         let text: String = param("q=").chars().take(300).collect();
@@ -203,6 +229,10 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     if len > 5_000_000 { return reply(&mut c, 400, "text/plain", b"File terlalu besar") }
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
+    if path == "/api/subtitle/audio" {
+        let ok = app.sub_audio(&body);
+        return reply(&mut c, if ok { 200 } else { 409 }, "text/plain", b"");
+    }
     let v: Value = match serde_json::from_slice(if body.is_empty() { b"{}" } else { &body }) { Ok(v) => v, Err(e) => return reply(&mut c, 400, "text/plain", e.to_string().as_bytes()) };
     match path {
         "/api/chat/style" => {
@@ -277,11 +307,15 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
                 RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
             });
         }
+        "/api/subtitle/config" => app.sub_save(&v)?,
+        "/api/subtitle/start" => app.sub_start(),
+        "/api/subtitle/stop" => app.sub_stop(),
+        "/api/subtitle/test" => app.sub_text(v),
         "/api/gifts/clear" => { app.gifts.clear(); app.hub.lock().unwrap().all(ev("gifthistory", &json!([]))) }
         "/api/config" => {
             if !v["interactions"].is_array() || !v["activities"].is_array() { return reply(&mut c, 400, "text/plain", b"Data tidak valid") }
             let (old, mut new) = (app.config(), v.clone());
-            for k in ["username", "youtube", "instagram", "chatStyle"] { new[k] = old[k].clone() }
+            for k in ["username", "youtube", "instagram", "chatStyle", "subtitle"] { new[k] = old[k].clone() }
             app.save_config(&new)?;
         }
         "/api/test" => {
@@ -326,7 +360,9 @@ fn main() -> std::io::Result<()> {
     // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
     let public = root.join("public");
     fs::create_dir_all(&public)?;
-    let pages: [(&str, &[u8]); 4] = [
+    let pages: [(&str, &[u8]); 8] = [
+        ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")),
+        ("subtitle-editor.js", include_bytes!("../../jalankan/public/subtitle-editor.js")), ("subtitle-mic.js", include_bytes!("../../jalankan/public/subtitle-mic.js")),
         ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
         ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
     ];
@@ -337,7 +373,7 @@ fn main() -> std::io::Result<()> {
     for k in ["Viewers", "Likes", "Total", "Fans"] { if style.remove(&format!("hide{k}")) == Some(Value::Bool(true)) { style.insert(format!("show{k}"), false.into()); } }
     #[cfg(windows)]
     let data_dir = data.clone();
-    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()? });
+    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default() });
     let listener = TcpListener::bind("127.0.0.1:3777").inspect_err(|_| if testing {
         let note = app.data.join("tes-performa.txt");
         let _ = fs::write(&note, "Tes tidak jalan: tutup StreamFinity dulu (cek juga Task Manager), lalu jalankan Tes Performa lagi.");

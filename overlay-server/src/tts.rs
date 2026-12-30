@@ -37,7 +37,7 @@ pub fn piper_ready(d: &Path) -> bool {
     let (exe, model) = piper_dir(d);
     exe.exists() && model.exists() && model.with_extension("onnx.json").exists()
 }
-fn download(url: &str, file: &Path, log: &dyn Fn(&str), label: &str) -> R<()> {
+pub(crate) fn download(url: &str, file: &Path, log: &dyn Fn(&str), label: &str) -> R<()> {
     let mut r = Client::builder().timeout(None).build().map_err(e)?.get(url).send().map_err(e)?;
     if !r.status().is_success() { return Err(format!("Unduhan {label} gagal ({})", r.status().as_u16())) }
     let total = r.content_length().unwrap_or(0);

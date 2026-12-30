@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>StreamFinity Live Subtitle</title>
+<link id="fonts" rel="stylesheet">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}#stage{position:relative;width:100%;height:100%}</style>
+<div id="stage"></div>
+<script type="module">
+import { createStage, listen, FONT_URL } from "/subtitle.js";
+document.getElementById("fonts").href = FONT_URL;
+listen("/subtitle-events", createStage(document.getElementById("stage")));
+</script>
