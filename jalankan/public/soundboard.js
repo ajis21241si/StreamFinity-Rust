@@ -22,7 +22,7 @@ root.innerHTML = `<style>
 #sbg{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;margin:12px 0}
 #sbg button{aspect-ratio:1;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px}
 #sbg b{font-size:34px}#sbg .play{outline:3px solid var(--blue);box-shadow:0 0 18px var(--blue)}#sbg .sel{border-color:#fff}</style>
-<div class="bar"><input id="sbq" class="grow" placeholder="Cari suara..."><button id="sbstop" class="del">■ Stop semua</button>
+<div class="bar"><input id="sbq" class="grow" placeholder="Cari suara..."><button id="sbstop" class="del">■ Matikan semua suara</button>
 <label>Volume <input id="sbvol" type="range" min="0" max="1" step="0.05"></label></div>
 <div class="bar" id="sbpages"></div><div id="sbg"></div><div class="card" id="sbedit" hidden></div>
 <div class="card"><h3>Soundcard (deteksi lewat suara)</h3>
@@ -33,7 +33,9 @@ root.innerHTML = `<style>
 <label><input type="checkbox" id="sbguard"> Abaikan soundcard saat StreamFinity memutar suara (mencegah nyala sendiri)</label>
 <small>Pilih input yang menerima suara efek soundcard. Meter harus bergerak saat tombol fisik ditekan.</small></div>
 <div class="card"><h3>Perangkat (keyboard / MIDI)</h3><small>Tekan tombol fisik saat halaman ini aktif. Kalau tidak ada baris baru di bawah, tombol itu tidak mengirim sinyal keyboard atau MIDI.</small>
-<div class="bar"><button id="sbscan">Periksa perangkat</button><select id="sbout"><option value="">Output: default</option></select><button id="sbexp">Export</button><label>Import <input type="file" id="sbimp" accept=".json"></label></div>
+<div class="bar"><button id="sbscan">Periksa perangkat</button><select id="sbout"><option value="">Output: default</option></select></div>
+<h3>Cadangan pengaturan</h3><small>Menyimpan susunan tombol dan hotkey, tanpa file audio. Tidak perlu dipakai untuk memasukkan suara.</small>
+<div class="bar"><button id="sbexp">Simpan cadangan ke Downloads</button><label>Pulihkan dari cadangan (.json) <input type="file" id="sbimp" accept=".json"></label></div>
 <pre id="sblog" style="white-space:pre-wrap;max-height:200px;overflow:auto"></pre></div>`;
 
 const note = (t) => { $("sblog").textContent = `${t}\n${$("sblog").textContent}`.slice(0, 3000); };
@@ -143,13 +145,17 @@ function edit() {
 function bind(prop, value, same, text) {
   const other = all().find((x) => x !== learning && x[prop] && same(x[prop]));
   if (other) { note(`${text} dipindahkan dari "${other.name}"`); delete other[prop]; }
+  boundAt = Date.now();
   learning[prop] = value; note(`${text} → ${learning.name}`);
   learning = null; clearTimeout(edit.timer); save(); draw(); edit();
 }
 
+let boundAt = 0;
 addEventListener("keydown", (e) => {
-  if (root.hidden) return;
   const m = (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+  // hotkey (mis. F5, Ctrl+P) tidak boleh ikut memuat ulang atau mencetak halaman
+  if (cfg && all().some((b) => b.key?.k === e.keyCode && b.key.m === m)) e.preventDefault();
+  if (root.hidden) return;
   const name = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.code || e.key].filter(Boolean).join("+");
   if (!e.repeat) note(`Keyboard/HID: ${name} (kode ${e.keyCode})`);
   if (!learning || [16, 17, 18].includes(e.keyCode) || !e.keyCode) return;
@@ -186,7 +192,7 @@ async function scan() {
   } catch (e) { note(`Audio tidak bisa diperiksa: ${e.message}`); }
 }
 
-let audio = null, recording = null, frames = null, quiet = true, last = 0;
+let audio = null, recording = null, frames = null, levels = [], quiet = true, last = 0;
 async function listen() {
   audio?.stream.getTracks().forEach((t) => t.stop()); await audio?.ctx.close(); audio = null;
   try {
@@ -210,19 +216,27 @@ function hear(x) {
   if (!frames) {
     // satu bunyi = satu deteksi: tunggu hening dulu sebelum siap lagi
     if (level < cfg.gate / 2) quiet = true;
-    else if (quiet && level > cfg.gate && Date.now() - last > 1000 && !(cfg.guard && playing.size && !recording)) { frames = []; quiet = false; }
+    else if (quiet && level > cfg.gate && Date.now() - last > 1000 && !(cfg.guard && playing.size && !recording)) { frames = []; levels = []; quiet = false; }
     if (!frames) return;
   }
   frames.push(bands(x).map((v) => Math.round(v * 100) / 100));
-  if (frames.length < FRAMES + 2) return;
-  const heard = frames; frames = null; last = Date.now();
+  levels.push(level);
+  const ended = levels.length > 16 && levels.slice(-8).every((v) => v < cfg.gate / 2);
+  if (frames.length < FRAMES + 2 && !ended) return;
+  let length = levels.length;
+  while (length > 8 && levels[length - 1] < cfg.gate / 2) length--;
+  const heard = frames.slice(0, length); frames = null; last = Date.now();
   if (recording) {
-    recording.audio = heard.slice(0, FRAMES); note(`Suara tombol tersimpan untuk "${recording.name}". Tekan lagi untuk tes.`);
+    recording.audio = heard.slice(0, FRAMES);
+    if (length < 8) note("Bunyinya sangat pendek, deteksi bisa kurang akurat"); note(`Suara tombol tersimpan untuk "${recording.name}". Tekan lagi untuk tes.`);
     recording = null; save(); draw(); edit(); return;
   }
-  const best = all().filter((b) => b.audio).map((b) => [similarity(heard, b.audio), b]).sort((a, b) => b[0] - a[0])[0];
+  // panjang bunyi harus sebanding, agar ucapan panjang tidak dianggap efek pendek
+  const [best, second] = all().filter((b) => b.audio && length > b.audio.length * 0.6 && (length < b.audio.length * 1.6 || b.audio.length >= FRAMES))
+    .map((b) => [similarity(heard, b.audio), b]).sort((a, b) => b[0] - a[0]);
   if (!best) return;
   note(`Soundcard: paling mirip "${best[1].name}" ${(best[0] * 100).toFixed(0)}%`);
+  if (second && best[0] - second[0] < 0.02) return note(`Ragu antara "${best[1].name}" dan "${second[1].name}", tidak diputar`);
   if (best[0] >= cfg.threshold) play(best[1]);
 }
 $("sbcon").onclick = listen;
@@ -237,7 +251,11 @@ $("sbvol").oninput = () => { cfg.volume = +$("sbvol").value; for (const l of pla
 $("sbvol").onchange = save;
 $("sbscan").onclick = scan;
 $("sbout").onchange = () => { cfg.output = $("sbout").value; save(); };
-$("sbexp").onclick = () => note(`Export: salin isi file %APPDATA%\\StreamFinity\\soundboard.json, atau teks ini:\n${JSON.stringify(cfg)}`.slice(0, 2900));
+$("sbexp").onclick = async () => {
+  await save();
+  const r = await fetch("/api/soundboard/export", { method: "POST" });
+  note(r.ok ? "Tersimpan: Downloads/streamfinity-soundboard.json" : "Gagal menyimpan cadangan");
+};
 $("sbimp").onchange = async () => {
   try {
     const v = JSON.parse(await $("sbimp").files[0].text());
@@ -255,5 +273,5 @@ $("sbgate").value = cfg.gate; $("sbthr").value = cfg.threshold; $("sbguard").che
 for (const b of all()) if (b.file) load(b.file).catch((e) => note(`${b.name}: ${e.message}`));
 if (all().some((b) => b.audio)) listen();
 draw();
-new EventSource("/soundboard-events").onmessage = (e) => { const b = !learning && all().find((x) => x.id === e.data); if (b) play(b); };
+new EventSource("/soundboard-events").onmessage = (e) => { const b = !learning && Date.now() - boundAt > 600 && all().find((x) => x.id === e.data); if (b) play(b); };
 midi();

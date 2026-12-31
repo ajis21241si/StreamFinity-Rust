@@ -41,7 +41,7 @@ root.innerHTML = `<style>
 <div class="row"><select id="sb-mic" aria-label="Mikrofon"></select><button id="sb-go" class="add">🎙️ Mulai mendengarkan</button><button id="sb-mute" disabled>Mute</button><button id="sb-test">Tes mikrofon</button><meter id="sb-meter" min="0" max="1" value="0" aria-label="Volume"></meter>
 <small id="sb-status" class="grow" role="status">Mikrofon mati</small><small id="sb-info"></small></div>
 <div class="bar">${Object.entries(SESSION).map(([k, [, list]]) => `<select data-c="${k}" aria-label="${k}">${opts(list)}</select>`).join("")}
-<label><input type="checkbox" id="sb-ns" checked> Noise suppression</label><label><input type="checkbox" id="sb-ec" checked> Echo cancel</label><label><input type="checkbox" id="sb-agc" checked> Auto gain</label></div>
+<label><input type="checkbox" id="sb-ns" checked> Noise suppression</label><label><input type="checkbox" id="sb-ec" checked> Echo cancel</label><label><input type="checkbox" id="sb-agc"> Auto gain</label></div>
 <div class="card" id="sb-testbox" hidden style="margin-bottom:12px"><h3>Tes Subtitle</h3>
 <p>Klik Rekam, lalu baca dengan suara dan jarak mikrofon seperti saat live:<br><b>“Halo semuanya, selamat datang di livestream. Hari ini kita akan bermain game bersama sampai jam sembilan malam.”</b></p>
 <div class="bar"><button id="sb-rec" class="add">● Rekam 10 detik</button><button id="sb-repcopy">Salin laporan</button><small id="sb-repstat" role="status"></small></div>

@@ -97,6 +97,16 @@ fn similar(draft: &str, fixed: &str) -> bool {
     !b.is_empty() && a.intersection(&b).count() * 3 >= a.len().max(b.len())
 }
 
+/// Buang huruf asing (mis. Mandarin) saat bahasa Indonesia/Inggris, dan serpihan seperti "B" atau "♪"
+fn clean(text: &str, lang: &str) -> String {
+    let latin = lang == "id" || lang == "en";
+    let kept: String = text.chars().filter(|&c| c != '♪' && !(latin && c.is_alphabetic() && c >= '\u{370}')).collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let letters = kept.chars().filter(|c| c.is_alphabetic()).count();
+    let short = !kept.contains(' ') && letters <= 2 && !["ya", "ok", "hi", "no"].contains(&kept.to_lowercase().trim_matches(|c: char| !c.is_alphabetic()));
+    if letters == 0 || short { String::new() } else { kept }
+}
+
 /// (teks, kode bahasa)
 fn run(r: &OfflineRecognizer, audio: &[f32]) -> (String, String) {
     let s = r.create_stream();
@@ -337,7 +347,8 @@ impl App {
                 // mode Instan: kata dikirim selagi diucapkan
                 data = gate.push(&data);
                 let t = Instant::now();
-                let text = feed(r, s, &data);
+                let raw = feed(r, s, &data);
+                let text = clean(&raw, lang);
                 let ms = t.elapsed().as_millis() as u64;
                 slowest = slowest.max(ms);
                 pre.extend(&data);
@@ -367,7 +378,7 @@ impl App {
                     }
                     r.reset(s);
                     utt.clear(); translated = 0; slowest = 0;
-                    if text.is_empty() {
+                    if raw.is_empty() {
                         // reset saat hening bisa memotong awal kata: ulangi suara terakhir
                         let again: Vec<f32> = pre.iter().copied().collect();
                         feed(r, s, &again);
@@ -409,6 +420,12 @@ fn unpack(archive: &Path, dir: &Path, parts: &[String]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subtitle_bersih() {
+        for junk in ["那么", "您", "♪", "N", "B", "Au", "Ih"] { assert_eq!(super::clean(junk, "id"), "") }
+        assert_eq!(super::clean("那么 Apa kabar", "id"), "Apa kabar");
+        assert_eq!(super::clean("Ya", "id"), "Ya");
+    }
     #[test]
     fn gerbang_suara() {
         let mut g = super::Gate::default();

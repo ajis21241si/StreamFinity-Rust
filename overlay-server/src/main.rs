@@ -264,6 +264,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         return reply(&mut c, 200, "application/json", b"{}");
     }
     match path {
+        "/api/soundboard/export" => soundboard::export(&app.data)?,
         "/api/soundboard" => soundboard::save(&app.data, &v)?,
         "/api/chat/style" => {
             let mut h = app.hub.lock().unwrap();
