@@ -26,7 +26,7 @@ dialog .foot{margin:0;padding:14px 24px;border-top:1px solid var(--line);display
 input[type=file]{max-width:100%}
 #log{max-height:140px;overflow:auto;color:var(--mute)}
 [hidden]{display:none!important}
-.menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}.menu button{padding:14px;font-size:17px;font-weight:800}
+.layout{display:flex;gap:16px;align-items:flex-start}.menu{display:flex;flex-direction:column;gap:10px;width:210px;flex:none;position:sticky;top:16px}.menu button{padding:14px;font-size:15px;font-weight:800;text-align:left}.content{flex:1;min-width:0}@media(max-width:700px){.menu{width:130px}.menu button{padding:10px;font-size:13px}}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.card h3{margin:0 0 2px;font-size:17px}.card>small{display:block;margin-bottom:10px}
 .card label{display:flex;gap:10px;align-items:center;margin:10px 0}.card label span{width:110px}.card input[type=range],.card select{flex:1;min-width:0;accent-color:var(--blue)}
@@ -38,7 +38,8 @@ input[type=file]{max-width:100%}
 <div class="conn"><div><img class="ico" src="/yt.png" alt="YouTube"><input id="yt" placeholder="@username / link YT" aria-label="@username / link YT"><button id="ycon" class="on">Connect</button></div><small id="yst"></small></div>
 <div class="conn"><div><img class="ico" src="/ig.png" alt="Instagram"><input id="ig" placeholder="@username / link IG" aria-label="@username / link IG"><button id="icon" class="on">Connect</button></div><small id="ist"></small></div>
 </div>
-<nav class="menu"><button id="m-int" class="on">⚡ Fitur Interaksi</button><button id="m-chat">💬 Fitur Stream Chat</button><button id="m-sub">🎙️ Live Subtitle</button></nav>
+<div class="layout"><nav class="menu"><button id="m-int" class="on">⚡ Fitur Interaksi</button><button id="m-chat">💬 Fitur Stream Chat</button><button id="m-sub">🎙️ Live Subtitle</button></nav>
+<div class="content">
 <section id="int">
 <div class="bar" id="tabs"></div>
 <div class="bar"><input id="find" class="grow" placeholder="Cari..."><button id="pick">Pilih</button><button id="rm" class="del"></button><button id="sort">Urutkan A-Z</button><button id="new" class="add"></button></div>
@@ -67,6 +68,7 @@ input[type=file]{max-width:100%}
 <div class="copy"><input id="link2" readonly aria-label="Link overlay statistik"><button id="copy2">Salin</button></div></div>
 </div></section>
 <section id="sub" hidden></section>
+</div></div>
 <dialog id="dlg"></dialog><dialog id="kd"></dialog><div id="toast" popover="manual" role="status"></div>
 <script type="module">import init from "/ui-stats.js"; init();</script>
 <script type="module" src="/subtitle-editor.js"></script>

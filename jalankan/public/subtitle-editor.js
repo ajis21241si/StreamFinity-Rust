@@ -291,7 +291,7 @@ obsButton.textContent = "Overlay OBS"; obsButton.style.marginRight = "8px";
 document.getElementById("subtest").before(obsButton);
 const obsBox = document.createElement("div");
 obsBox.className = "card"; obsBox.hidden = true; obsBox.style.marginBottom = "12px";
-document.querySelector(".menu").before(obsBox);
+document.querySelector(".layout").before(obsBox);
 fetch("/api/obs").then((r) => r.json()).then((o) => {
   hasKey(o.key);
   const line = (text, tag = "p") => { const el = document.createElement(tag); el.textContent = text; obsBox.append(el); };
