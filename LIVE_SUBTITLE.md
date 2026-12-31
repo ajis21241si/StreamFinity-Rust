@@ -12,7 +12,7 @@ StreamFinity harus tetap terbuka, dan OBS/TikTok Live Studio harus di PC yang sa
 ## Mesin
 - **Instan** (bawaan): model streaming, kata muncul selagi diucapkan. Bahasa: Arab, Inggris, Indonesia, Jepang, Rusia, Thailand, Vietnam, Mandarin (dikenali otomatis).
 - **Whisper**: per kalimat, untuk bahasa lain. Lebih lambat.
-- Terjemahan ke Inggris memakai Whisper dan muncul setelah kalimat selesai (unduhan tambahan 116-639 MB).
+- Terjemahan ke Inggris memakai Whisper dan muncul selagi bicara (diperbarui tiap sekitar 1 detik), lalu dipastikan setelah kalimat selesai (unduhan tambahan 116-639 MB).
 
 "Cara muncul": per kata atau per kalimat. Sorot kata hanya berlaku pada per kata.
 

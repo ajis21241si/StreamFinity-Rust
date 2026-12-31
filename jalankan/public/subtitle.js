@@ -50,7 +50,7 @@ const rgba = (hex, pct) => hex + Math.round(Math.max(0, Math.min(100, pct)) * 2.
 
 /** host: elemen berukuran resolusi target (px asli). Mengembalikan pengendali subtitle. */
 export function createStage(host) {
-  let s = { ...DEFAULT }, done = false, id = null, text = "", tr = "", display = "both", timer = 0, leaving = null;
+  let s = { ...DEFAULT }, done = false, id = null, trId = null, text = "", tr = "", display = "both", timer = 0, leaving = null;
   const box = document.createElement("div"), a = document.createElement("div"), b = document.createElement("div");
   box.append(a, b);
   host.append(box);
@@ -138,17 +138,23 @@ export function createStage(host) {
   return {
     style(next, mode) { s = { ...DEFAULT, ...next }; display = mode || display; paint(); draw(); },
     show(m) {
-      if (s.per === "sentence" && m.text !== undefined && !m.final) return;
-      if (m.id < id) return; // rapian Gemini yang terlambat tidak menimpa kalimat baru
-      if (m.text !== undefined && m.id !== id) { clear(); id = m.id; }
-      else if (m.id !== id) return; // terjemahan untuk kalimat yang sudah lewat
+      if (s.per === "sentence" && !m.final) return;
+      const isText = m.text !== undefined;
+      // teks dan terjemahan punya nomor urut sendiri: terjemahan yang agak terlambat tetap tampil
+      if (m.id < (isText ? id : trId)) return;
       leaving?.cancel(); leaving = null; clearTimeout(timer);
-      if (m.text !== undefined) text = m.text;
-      if (m.tr !== undefined) tr = m.tr;
-      done = !!m.final;
+      if (isText) {
+        // terjemahan kalimat lama dibiarkan sampai terjemahan baru datang
+        if (m.id !== id) { a.textContent = ""; delete a.dataset.skip; id = m.id; }
+        text = m.text; done = !!m.final;
+      }
+      if (m.tr !== undefined) {
+        if (m.id !== trId) { b.textContent = ""; delete b.dataset.skip; trId = m.id; }
+        tr = m.tr;
+      }
       if (!text && !tr) return clear();
       draw();
-      if (m.final) timer = setTimeout(leave, s.hold * 1000);
+      if (done) timer = setTimeout(leave, s.hold * 1000);
     },
     clear,
   };

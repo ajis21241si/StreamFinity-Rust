@@ -7,10 +7,12 @@ pub fn command(c: &str) -> bool { PROXY.get().is_some_and(|p| p(c.into())) }
 pub fn run(data: std::path::PathBuf) -> ! {
     use tao::{dpi::LogicalSize, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder}, window::WindowBuilder};
     use wry::WebViewBuilder;
+    use tao::{platform::windows::{IconExtWindows, WindowBuilderExtWindows}, window::Icon};
+    let icon = || Icon::from_resource(1, None).ok(); // ikon yang ditanam build.rs
     let lp = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = lp.create_proxy();
     let _ = PROXY.set(Box::new(move |c| proxy.send_event(c).is_ok()));
-    let main = WindowBuilder::new().with_title("StreamFinity").with_inner_size(LogicalSize::new(1060.0, 760.0)).with_min_inner_size(LogicalSize::new(520.0, 480.0)).build(&lp).expect("jendela");
+    let main = WindowBuilder::new().with_title("StreamFinity").with_window_icon(icon()).with_taskbar_icon(icon()).with_inner_size(LogicalSize::new(1060.0, 760.0)).with_min_inner_size(LogicalSize::new(520.0, 480.0)).build(&lp).expect("jendela");
     let _view = WebViewBuilder::new().with_url("http://localhost:3777/").with_autoplay(true)
         .with_navigation_handler(|u| u.starts_with("http://localhost:3777"))
         .with_new_window_req_handler(|u| {

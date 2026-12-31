@@ -9,6 +9,8 @@ pub const RATE: usize = 16_000;
 const FRAME: usize = 480; // 30 ms
 const END: usize = RATE * 6 / 10; // jeda yang menutup kalimat (mode Whisper)
 const MAX: usize = RATE * 12;
+const LIVE_MAX: usize = RATE * 20; // batas satu kalimat di mode Instan
+const PRE: usize = RATE; // suara terakhir yang diulang setelah reset saat hening
 const URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/";
 static DOWNLOAD: Mutex<()> = Mutex::new(());
 
@@ -35,8 +37,8 @@ fn recognizer(dir: &std::path::Path, threads: i32) -> Result<OnlineRecognizer, S
     c.decoding_method = Some("greedy_search".into());
     c.enable_endpoint = true;
     c.rule1_min_trailing_silence = 2.4;
-    c.rule2_min_trailing_silence = 0.8; // jeda sependek ini menutup kalimat
-    c.rule3_min_utterance_length = 12.0;
+    c.rule2_min_trailing_silence = 1.0; // jeda sependek ini menutup kalimat
+    c.rule3_min_utterance_length = 20.0;
     OnlineRecognizer::create(&c).ok_or_else(|| "Model streaming gagal dimuat".into())
 }
 
@@ -240,6 +242,26 @@ impl App {
         let parts = ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"].map(|p| format!("{name}-{p}"));
         Ok((self.fetch("whisper", &format!("sherpa-onnx-whisper-{name}"), sha, &parts, "model Whisper (sekali saja)")?, name.into()))
     }
+    /// Terjemahan di thread sendiri agar pengenalan suara tidak pernah menunggu
+    fn translator(self: &Arc<Self>, model: (PathBuf, String), language: String) -> Result<mpsc::Sender<(u64, Vec<f32>, bool)>, String> {
+        let r = whisper(&model, &language, "translate")?;
+        let (tx, rx) = mpsc::channel::<(u64, Vec<f32>, bool)>(); // (id, suara, kalimat selesai?)
+        let app = self.clone();
+        thread::spawn(move || {
+            while let Ok(first) = rx.recv() {
+                let mut jobs = vec![first];
+                jobs.extend(rx.try_iter());
+                let n = jobs.len();
+                for (i, (id, audio, done)) in jobs.into_iter().enumerate() {
+                    // cuplikan yang sudah basi dilewati; kalimat selesai selalu diterjemahkan
+                    if !done && i + 1 < n { continue }
+                    let tr = run(&r, &audio).0;
+                    if !tr.is_empty() { app.sub_text(json!({"id": id, "tr": tr, "final": done})) }
+                }
+            }
+        });
+        Ok(tx)
+    }
     /// Satu thread per sesi: model dimuat sekali dan dilepas saat sesi selesai
     fn listen(self: &Arc<Self>, rx: mpsc::Receiver<Vec<f32>>) -> Result<(), String> {
         let c = self.sub_config();
@@ -252,7 +274,7 @@ impl App {
         let ai = gemini::key(&self.data).filter(|_| instant && c["gemini"] == true);
         let ai_model = c["geminiModel"].as_str().unwrap_or(gemini::MODEL).to_string();
         let target = c["translate"].as_str().unwrap_or("off").to_string();
-        let translator = if ai.is_none() && target == "en" { Some(whisper(&self.whisper_model(name)?, if instant { "" } else { lang }, "translate")?) } else { None };
+        let translator = if ai.is_none() && target == "en" { Some(self.translator(self.whisper_model(name)?, lang.to_string())?) } else { None };
         let stream = if instant { Some(recognizer(&self.stream_model()?, 2)?) } else { None };
         let sentence_model = if instant { None } else { Some(whisper(&self.whisper_model(name)?, lang, "transcribe")?) };
         let s = stream.as_ref().map(|r| r.create_stream());
@@ -261,8 +283,10 @@ impl App {
         // id unik antar sesi, agar overlay tidak menganggapnya kalimat lama
         let mut id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let (mut seg, mut last, mut utt, mut slowest) = (Segmenter::default(), String::new(), Vec::new(), 0);
-        let translate = |id: u64, audio: &[f32]| if let Some(t) = &translator {
-            self.sub_text(json!({"id": id, "tr": run(t, audio).0, "final": true}));
+        let mut pre: VecDeque<f32> = VecDeque::new();
+        let mut translated = 0; // panjang suara pada cuplikan terjemahan terakhir
+        let translate = |id: u64, audio: &[f32], done: bool| if let Some(t) = &translator {
+            let _ = t.send((id, audio.to_vec(), done));
         };
         loop {
             let mut data = match rx.recv_timeout(Duration::from_secs(60)) {
@@ -276,18 +300,25 @@ impl App {
                 let text = feed(r, s, &data);
                 let ms = t.elapsed().as_millis() as u64;
                 slowest = slowest.max(ms);
+                pre.extend(&data);
+                while pre.len() > PRE { pre.pop_front(); }
                 if translator.is_some() || ai.is_some() { utt.extend(data) }
-                if utt.len() > MAX { utt.drain(..utt.len() - MAX); }
+                if utt.len() > LIVE_MAX { utt.drain(..utt.len() - LIVE_MAX); }
                 let end = r.is_endpoint(s);
                 if !text.is_empty() && (end || text != last) {
                     // dengan Gemini, "final" dikirim setelah kalimat dirapikan
                     self.sub_text(json!({"id": id, "text": text, "final": end && ai.is_none(), "ms": ms}));
                     last.clone_from(&text);
                 }
+                // terjemahan sementara selagi masih bicara, paling sering tiap 1 detik suara baru
+                if !end && !text.is_empty() && utt.len() >= translated + RATE {
+                    translate(id, &utt, false);
+                    translated = utt.len();
+                }
                 if end {
                     if !text.is_empty() {
                         self.sub_note(format!("instan: proses terlama {slowest} ms per potongan: {text}"));
-                        translate(id, &utt);
+                        translate(id, &utt, true);
                         if let Some(key) = &ai {
                             let (app, key, model, target, audio, draft) = (self.clone(), key.clone(), ai_model.clone(), target.clone(), utt.clone(), text.clone());
                             // di thread lain: kata berikutnya tidak ikut menunggu internet
@@ -295,7 +326,16 @@ impl App {
                         }
                     }
                     r.reset(s);
-                    id += 1; last.clear(); utt.clear(); slowest = 0;
+                    utt.clear(); translated = 0; slowest = 0;
+                    if text.is_empty() {
+                        // reset saat hening bisa memotong awal kata: ulangi suara terakhir
+                        let again: Vec<f32> = pre.iter().copied().collect();
+                        feed(r, s, &again);
+                        if translator.is_some() || ai.is_some() { utt = again }
+                    } else {
+                        pre.clear();
+                        id += 1; last.clear();
+                    }
                 }
             } else if let Some(r) = &sentence_model {
                 for u in seg.push(&data).into_iter().flatten() {
@@ -304,7 +344,7 @@ impl App {
                     let ms = t.elapsed().as_millis() as u64;
                     self.sub_note(format!("whisper: kalimat {:.1} dtk, diproses {ms} ms: {text}", u.len() as f32 / RATE as f32));
                     self.sub_text(json!({"id": id, "text": text, "lang": detected, "final": true, "ms": ms}));
-                    if !text.is_empty() { translate(id, &u) }
+                    if !text.is_empty() { translate(id, &u, true) }
                     id += 1;
                 }
             }
