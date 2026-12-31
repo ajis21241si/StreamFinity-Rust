@@ -6,7 +6,7 @@ pub fn command(c: &str) -> bool { PROXY.get().is_some_and(|p| p(c.into())) }
 #[cfg(windows)]
 pub fn run(data: std::path::PathBuf) -> ! {
     use tao::{dpi::LogicalSize, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder}, window::WindowBuilder};
-    use wry::WebViewBuilder;
+    use wry::{WebViewBuilder, WebViewBuilderExtWindows};
     use tao::{platform::windows::{IconExtWindows, WindowBuilderExtWindows}, window::Icon};
     let icon = || Icon::from_resource(1, None).ok(); // ikon yang ditanam build.rs
     let lp = EventLoopBuilder::<String>::with_user_event().build();
@@ -14,6 +14,8 @@ pub fn run(data: std::path::PathBuf) -> ! {
     let _ = PROXY.set(Box::new(move |c| proxy.send_event(c).is_ok()));
     let main = WindowBuilder::new().with_title("StreamFinity").with_window_icon(icon()).with_taskbar_icon(icon()).with_inner_size(LogicalSize::new(1060.0, 760.0)).with_min_inner_size(LogicalSize::new(520.0, 480.0)).build(&lp).expect("jendela");
     let _view = WebViewBuilder::new().with_url("http://localhost:3777/").with_autoplay(true)
+        // jendela utama memutar soundboard: jangan diperlambat saat di belakang game
+        .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding")
         .with_navigation_handler(|u| u.starts_with("http://localhost:3777"))
         .with_new_window_req_handler(|u| {
             if u.starts_with("https://") { let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &u]).spawn(); }

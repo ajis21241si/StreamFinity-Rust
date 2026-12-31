@@ -55,6 +55,28 @@ fn feed(r: &OnlineRecognizer, s: &OnlineStream, audio: &[f32]) -> String {
     r.get_result(s).map_or(String::new(), |x| sentence(&x.text))
 }
 
+/// Gerbang suara: hening dan bising kecil dijadikan nol agar tidak keluar teks sendiri
+#[derive(Default)]
+struct Gate { pre: VecDeque<f32>, loud: usize, open: usize }
+impl Gate {
+    fn push(&mut self, data: &[f32]) -> Vec<f32> {
+        let mut out = Vec::with_capacity(data.len());
+        for f in data.chunks(RATE / 50) { // 20 ms
+            let rms = (f.iter().map(|x| x * x).sum::<f32>() / f.len() as f32).sqrt();
+            self.loud = if rms > 0.015 { self.loud + 1 } else { 0 };
+            // minimal 60 ms keras, agar klik keyboard/mouse tidak dianggap bicara
+            if self.loud >= 3 { if self.open == 0 { out.extend(self.pre.drain(..)) } self.open = RATE }
+            if self.open > 0 { out.extend_from_slice(f); self.open = self.open.saturating_sub(f.len()) }
+            else {
+                out.resize(out.len() + f.len(), 0.0);
+                self.pre.extend(f);
+                while self.pre.len() > RATE * 3 / 10 { self.pre.pop_front(); }
+            }
+        }
+        out
+    }
+}
+
 /// language "" = deteksi otomatis; task "transcribe" atau "translate" (ke Inggris)
 fn whisper((dir, name): &(PathBuf, String), language: &str, task: &str) -> Result<OfflineRecognizer, String> {
     let f = |end: &str| Some(dir.join(format!("{name}-{end}")).to_string_lossy().into_owned());
@@ -300,6 +322,7 @@ impl App {
         let mut id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let (mut seg, mut last, mut utt, mut slowest) = (Segmenter::default(), String::new(), Vec::new(), 0);
         let mut pre: VecDeque<f32> = VecDeque::new();
+        let mut gate = Gate::default();
         let mut translated = 0; // panjang suara pada cuplikan terjemahan terakhir
         let translate = |id: u64, audio: &[f32], done: Option<&str>| if let Some(t) = &translator {
             let _ = t.send((id, audio.to_vec(), done.map(String::from)));
@@ -312,6 +335,7 @@ impl App {
             while let Ok(x) = rx.try_recv() { data.extend(x) }
             if let (Some(r), Some(s)) = (&stream, &s) {
                 // mode Instan: kata dikirim selagi diucapkan
+                data = gate.push(&data);
                 let t = Instant::now();
                 let text = feed(r, s, &data);
                 let ms = t.elapsed().as_millis() as u64;
@@ -385,6 +409,14 @@ fn unpack(archive: &Path, dir: &Path, parts: &[String]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gerbang_suara() {
+        let mut g = super::Gate::default();
+        assert!(g.push(&vec![0.005; 16000]).iter().all(|&x| x == 0.0)); // bising kecil dibuang
+        assert!(g.push(&vec![0.5; 320]).iter().all(|&x| x == 0.0)); // klik pendek dibuang
+        g.push(&vec![0.0; 1600]);
+        assert!(g.push(&vec![0.2; 3200]).iter().filter(|&&x| x > 0.1).count() >= 3200); // awal kata tidak hilang
+    }
     use super::*;
     #[test]
     fn potong_kalimat() {

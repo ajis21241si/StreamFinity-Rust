@@ -1,8 +1,9 @@
+import { N, FRAMES, bands, similarity } from "/soundmatch.js";
 const $ = (i) => document.getElementById(i);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const BONKYO = "Reverb Delay,Pitch,Elimination,Crack,MC,Voice Over,Cheer,Din,Gunshot,9277,Yell,Kiss,Laughter,Applause,Dindin,Giggle,Slash,PUBG".split(",");
-const make = (name) => ({ id: uid(), name, icon: "🔊", color: "#0b111c", volume: 1, rate: 1, mode: "restart" });
+const make = (name) => ({ id: uid(), name, icon: "🔊", color: "#0b111c", volume: 1, rate: 1, mode: "stop" });
 const playing = new Map();
 let cfg, page = 0, sel = null, learning = null;
 
@@ -24,7 +25,14 @@ root.innerHTML = `<style>
 <div class="bar"><input id="sbq" class="grow" placeholder="Cari suara..."><button id="sbstop" class="del">■ Stop semua</button>
 <label>Volume <input id="sbvol" type="range" min="0" max="1" step="0.05"></label></div>
 <div class="bar" id="sbpages"></div><div id="sbg"></div><div class="card" id="sbedit" hidden></div>
-<div class="card"><h3>Perangkat (Bonkyo V8 Pro dll.)</h3><small>Tekan tombol fisik saat halaman ini aktif. Kalau tidak ada baris baru di bawah, tombol itu tidak mengirim sinyal keyboard atau MIDI.</small>
+<div class="card"><h3>Soundcard (deteksi lewat suara)</h3>
+<div class="bar"><select id="sbin"></select><button id="sbcon">Hubungkan</button><b id="sbstat">⚪ Belum terhubung</b></div>
+<meter id="sbmeter" min="0" max="0.5" value="0" style="width:100%"></meter>
+<label>Ambang suara <input id="sbgate" type="range" min="0.01" max="0.3" step="0.01"></label>
+<label>Kemiripan minimal <input id="sbthr" type="range" min="0.6" max="0.98" step="0.01"></label>
+<label><input type="checkbox" id="sbguard"> Abaikan soundcard saat StreamFinity memutar suara (mencegah nyala sendiri)</label>
+<small>Pilih input yang menerima suara efek soundcard. Meter harus bergerak saat tombol fisik ditekan.</small></div>
+<div class="card"><h3>Perangkat (keyboard / MIDI)</h3><small>Tekan tombol fisik saat halaman ini aktif. Kalau tidak ada baris baru di bawah, tombol itu tidak mengirim sinyal keyboard atau MIDI.</small>
 <div class="bar"><button id="sbscan">Periksa perangkat</button><select id="sbout"><option value="">Output: default</option></select><button id="sbexp">Export</button><label>Import <input type="file" id="sbimp" accept=".json"></label></div>
 <pre id="sblog" style="white-space:pre-wrap;max-height:200px;overflow:auto"></pre></div>`;
 
@@ -32,26 +40,39 @@ const note = (t) => { $("sblog").textContent = `${t}\n${$("sblog").textContent}`
 const all = () => cfg.pages.flatMap((p) => p.buttons);
 const save = () => fetch("/api/soundboard", { method: "POST", body: JSON.stringify(cfg) }).then((r) => { if (!r.ok) note("Gagal menyimpan"); });
 
-function stop(id) { for (const a of playing.get(id) ?? []) a.pause(); playing.delete(id); draw(); }
+function stop(id) {
+  const list = playing.get(id);
+  for (const a of list ?? []) a.pause();
+  list?.clear(); // membatalkan juga suara yang masih memuat
+  playing.delete(id); draw();
+}
+const cache = new Map();
+function load(file) {
+  if (!cache.has(file)) cache.set(file, fetch(`/media/${encodeURIComponent(file)}`).then((r) => { if (!r.ok) throw new Error("file audio tidak ditemukan"); return r.blob(); })
+    .then((b) => URL.createObjectURL(b)).catch((e) => { cache.delete(file); throw e; }));
+  return cache.get(file);
+}
 async function play(b) {
   if (!b.file) return note(`"${b.name}" belum punya file audio`);
   if (playing.has(b.id)) {
     if (b.mode === "stop") return stop(b.id);
     if (b.mode === "restart") stop(b.id);
   }
-  const a = new Audio(`/media/${encodeURIComponent(b.file)}`);
+  const a = new Audio();
   Object.assign(a, { volume: b.volume * cfg.volume, playbackRate: b.rate, loop: !!b.loop, base: b.volume });
   const list = playing.get(b.id) ?? new Set();
   playing.set(b.id, list.add(a));
   a.onended = () => { list.delete(a); if (!list.size && playing.get(b.id) === list) playing.delete(b.id); draw(); };
+  draw();
   try {
+    a.src = await load(b.file);
+    a.playbackRate = b.rate;
     if (cfg.output && a.setSinkId) await a.setSinkId(cfg.output);
     if (list.has(a)) await a.play();
   } catch (e) { note(`Gagal memutar: ${e.message}`); a.onended(); }
-  draw();
 }
 
-const label = (b) => [b.key?.label, b.midi && `MIDI ${b.midi}`].filter(Boolean).join(" · ");
+const label = (b) => [b.file && "♪", b.key?.label, b.midi && `MIDI ${b.midi}`, b.audio && "🎚"].filter(Boolean).join(" · ");
 function draw() {
   const q = $("sbq").value.toLowerCase();
   $("sbpages").replaceChildren(
@@ -60,13 +81,19 @@ function draw() {
   );
   $("sbg").replaceChildren(
     ...cfg.pages[page].buttons.filter((b) => b.name.toLowerCase().includes(q)).map((b) => {
-      const c = el("button", { className: `${playing.has(b.id) ? "play" : ""} ${sel === b ? "sel" : ""}`, onclick: () => { sel = b; if (b.file) play(b); else draw(); edit(); } },
+      const c = el("button", { className: `${playing.has(b.id) ? "play" : ""} ${sel === b ? "sel" : ""}`, onclick: () => { document.activeElement?.blur(); sel = b; if (b.file) play(b); else draw(); edit(); } },
         el("b", { textContent: b.icon }), el("span", { textContent: b.name }), el("small", { textContent: label(b) }));
       c.style.background = b.color;
       return c;
     }),
     el("button", { textContent: "+ Tombol", onclick: () => { sel = make("Baru"); cfg.pages[page].buttons.push(sel); save(); draw(); edit(); } }),
   );
+}
+
+function info(b) {
+  const p = el("p", { textContent: b.file ? `✅ Audio masuk: ${b.fileName || b.file.replace(/^\d+_/, "")}` : "❌ Belum ada file audio" });
+  if (b.file) load(b.file).then((url) => { const a = new Audio(url); a.onloadedmetadata = () => { p.textContent += ` (${a.duration.toFixed(1)} detik)`; }; }).catch((e) => { p.textContent = `⚠️ ${e.message}`; });
+  return p;
 }
 
 function edit() {
@@ -84,7 +111,7 @@ function edit() {
     const f = file.files[0];
     const r = await fetch(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
     if (!r.ok) return note(await r.text());
-    b.file = (await r.json()).name; save(); edit();
+    b.file = (await r.json()).name; b.fileName = f.name; save(); draw(); edit();
   };
   const mode = el("select", {}, ...[["restart", "Ulang dari awal"], ["stop", "Tekan lagi = stop"], ["overlap", "Boleh menumpuk"]].map(([value, t]) => el("option", { value, textContent: t })));
   mode.value = b.mode;
@@ -93,6 +120,7 @@ function edit() {
   box.replaceChildren(
     el("h3", { textContent: `Pengaturan: ${b.name}` }),
     field("Nama", "name", {}), field("Ikon", "icon", { size: 3 }), field("Warna", "color", { type: "color" }),
+    info(b),
     el("label", {}, b.file ? "Ganti audio " : "Upload audio ", file),
     field("Volume", "volume", { type: "range", min: 0, max: 1, step: 0.05 }), field("Kecepatan", "rate", { type: "range", min: 0.5, max: 2, step: 0.1 }),
     field("Loop", "loop", { type: "checkbox" }), mode,
@@ -102,7 +130,11 @@ function edit() {
         learning = learning === b ? null : b; edit();
         if (learning) edit.timer = setTimeout(() => { learning = null; edit(); note("Waktu habis, tidak ada sinyal tombol"); }, 10000);
       }),
-      button("Hapus binding", () => { delete b.key; delete b.midi; save(); draw(); }),
+      button(recording === b ? "Tekan tombol soundcard... (batal)" : "Rekam suara tombol soundcard", async () => {
+        if (recording === b) recording = null; else if (await listen()) recording = b;
+        edit();
+      }),
+      button("Hapus binding", () => { delete b.key; delete b.midi; delete b.audio; save(); draw(); }),
       button("▶ Tes", () => play(b)),
       button("Hapus tombol", () => { stop(b.id); for (const p of cfg.pages) p.buttons = p.buttons.filter((x) => x !== b); sel = null; save(); draw(); edit(); })),
   );
@@ -154,6 +186,51 @@ async function scan() {
   } catch (e) { note(`Audio tidak bisa diperiksa: ${e.message}`); }
 }
 
+let audio = null, recording = null, frames = null, quiet = true, last = 0;
+async function listen() {
+  audio?.stream.getTracks().forEach((t) => t.stop()); await audio?.ctx.close(); audio = null;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: cfg.input ? { exact: cfg.input } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ctx = new AudioContext(), node = ctx.createScriptProcessor(N, 1, 1);
+    node.onaudioprocess = (e) => hear(e.inputBuffer.getChannelData(0));
+    ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination); await ctx.resume();
+    audio = { stream, ctx };
+    const track = stream.getAudioTracks()[0];
+    $("sbstat").textContent = `🟢 Terhubung: ${track.label}`;
+    track.onended = () => { $("sbstat").textContent = "🔴 Terputus"; };
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    $("sbin").replaceChildren(...inputs.map((d) => el("option", { value: d.deviceId, textContent: d.label })));
+    $("sbin").value = cfg.input || track.getSettings().deviceId;
+    return true;
+  } catch (e) { $("sbstat").textContent = `🔴 Gagal: ${e.message}`; return false; }
+}
+function hear(x) {
+  const level = Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+  $("sbmeter").value = level;
+  if (!frames) {
+    // satu bunyi = satu deteksi: tunggu hening dulu sebelum siap lagi
+    if (level < cfg.gate / 2) quiet = true;
+    else if (quiet && level > cfg.gate && Date.now() - last > 1000 && !(cfg.guard && playing.size && !recording)) { frames = []; quiet = false; }
+    if (!frames) return;
+  }
+  frames.push(bands(x).map((v) => Math.round(v * 100) / 100));
+  if (frames.length < FRAMES + 2) return;
+  const heard = frames; frames = null; last = Date.now();
+  if (recording) {
+    recording.audio = heard.slice(0, FRAMES); note(`Suara tombol tersimpan untuk "${recording.name}". Tekan lagi untuk tes.`);
+    recording = null; save(); draw(); edit(); return;
+  }
+  const best = all().filter((b) => b.audio).map((b) => [similarity(heard, b.audio), b]).sort((a, b) => b[0] - a[0])[0];
+  if (!best) return;
+  note(`Soundcard: paling mirip "${best[1].name}" ${(best[0] * 100).toFixed(0)}%`);
+  if (best[0] >= cfg.threshold) play(best[1]);
+}
+$("sbcon").onclick = listen;
+$("sbin").onchange = () => { cfg.input = $("sbin").value; save(); listen(); };
+$("sbgate").onchange = () => { cfg.gate = +$("sbgate").value; save(); };
+$("sbthr").onchange = () => { cfg.threshold = +$("sbthr").value; save(); };
+$("sbguard").onchange = () => { cfg.guard = $("sbguard").checked; save(); };
+
 $("sbq").oninput = draw;
 $("sbstop").onclick = () => [...playing.keys()].forEach(stop);
 $("sbvol").oninput = () => { cfg.volume = +$("sbvol").value; for (const l of playing.values()) for (const a of l) a.volume = a.base * cfg.volume; };
@@ -171,6 +248,12 @@ $("sbimp").onchange = async () => {
 
 cfg = await (await fetch("/api/soundboard")).json();
 if (!cfg.pages) cfg = { volume: 1, output: "", pages: [{ name: "Bonkyo V8 Pro", buttons: BONKYO.map(make) }] };
+cfg = { gate: 0.05, threshold: 0.85, guard: true, ...cfg };
+// pengaturan lama: klik = putar, klik lagi = stop
+if (!cfg.v2) { for (const b of all()) if (b.mode === "restart") b.mode = "stop"; cfg.v2 = true; save(); }
+$("sbgate").value = cfg.gate; $("sbthr").value = cfg.threshold; $("sbguard").checked = cfg.guard;
+for (const b of all()) if (b.file) load(b.file).catch((e) => note(`${b.name}: ${e.message}`));
+if (all().some((b) => b.audio)) listen();
 draw();
 new EventSource("/soundboard-events").onmessage = (e) => { const b = !learning && all().find((x) => x.id === e.data); if (b) play(b); };
 midi();
