@@ -373,7 +373,8 @@ fn main() -> std::io::Result<()> {
     // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
     let public = root.join("public");
     fs::create_dir_all(&public)?;
-    let pages: [(&str, &[u8]); 9] = [
+    let pages: [(&str, &[u8]); 16] = [
+        ("overlay.html", include_bytes!("../../jalankan/public/overlay.html")), ("stats.html", include_bytes!("../../jalankan/public/stats.html")), ("roll.js", include_bytes!("../../jalankan/public/roll.js")), ("icon.png", include_bytes!("../../jalankan/public/icon.png")), ("tt.png", include_bytes!("../../jalankan/public/tt.png")), ("yt.png", include_bytes!("../../jalankan/public/yt.png")), ("ig.png", include_bytes!("../../jalankan/public/ig.png")),
         ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")),
         ("subtitle-editor.js", include_bytes!("../../jalankan/public/subtitle-editor.js")), ("subtitle-mic.js", include_bytes!("../../jalankan/public/subtitle-mic.js")),
         ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
