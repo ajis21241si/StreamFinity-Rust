@@ -34,7 +34,7 @@ fn recognizer(dir: &std::path::Path, threads: i32) -> Result<OnlineRecognizer, S
     c.model_config.transducer.joiner = f(2);
     c.model_config.tokens = f(3);
     c.model_config.num_threads = threads;
-    c.decoding_method = Some("greedy_search".into());
+    c.decoding_method = Some("modified_beam_search".into());
     c.enable_endpoint = true;
     c.rule1_min_trailing_silence = 2.4;
     c.rule2_min_trailing_silence = 1.0; // jeda sependek ini menutup kalimat
@@ -66,6 +66,13 @@ fn whisper((dir, name): &(PathBuf, String), language: &str, task: &str) -> Resul
     c.model_config.tokens = f("tokens.txt");
     c.model_config.num_threads = 4;
     OfflineRecognizer::create(&c).ok_or_else(|| "Model Whisper gagal dimuat".into())
+}
+
+/// Koreksi hanya dipakai bila masih mirip teks instan, agar tidak mengganti dengan kalimat ngawur
+fn similar(draft: &str, fixed: &str) -> bool {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<std::collections::HashSet<_>>();
+    let (a, b) = (words(draft), words(fixed));
+    !b.is_empty() && a.intersection(&b).count() * 3 >= a.len().max(b.len())
 }
 
 /// (teks, kode bahasa)
@@ -243,19 +250,27 @@ impl App {
         Ok((self.fetch("whisper", &format!("sherpa-onnx-whisper-{name}"), sha, &parts, "model Whisper (sekali saja)")?, name.into()))
     }
     /// Terjemahan di thread sendiri agar pengenalan suara tidak pernah menunggu
-    fn translator(self: &Arc<Self>, model: (PathBuf, String), language: String) -> Result<mpsc::Sender<(u64, Vec<f32>, bool)>, String> {
-        let r = whisper(&model, &language, "translate")?;
-        let (tx, rx) = mpsc::channel::<(u64, Vec<f32>, bool)>(); // (id, suara, kalimat selesai?)
+    fn translator(self: &Arc<Self>, model: (PathBuf, String), language: String, english: bool) -> Result<mpsc::Sender<(u64, Vec<f32>, Option<String>)>, String> {
+        let fix = whisper(&model, &language, "transcribe")?;
+        let r = if english { Some(whisper(&model, &language, "translate")?) } else { None };
+        let (tx, rx) = mpsc::channel::<(u64, Vec<f32>, Option<String>)>(); // (id, suara, teks instan bila kalimat selesai)
         let app = self.clone();
         thread::spawn(move || {
             while let Ok(first) = rx.recv() {
                 let mut jobs = vec![first];
                 jobs.extend(rx.try_iter());
                 let n = jobs.len();
-                for (i, (id, audio, done)) in jobs.into_iter().enumerate() {
+                for (i, (id, audio, draft)) in jobs.into_iter().enumerate() {
                     // cuplikan yang sudah basi dilewati; kalimat selesai selalu diterjemahkan
+                    let done = draft.is_some();
                     if !done && i + 1 < n { continue }
-                    let tr = run(&r, &audio).0;
+                    if let Some(draft) = draft {
+                        // Whisper mengoreksi teks instan, terutama untuk bicara cepat
+                        let text = run(&fix, &audio).0;
+                        if similar(&draft, &text) { app.sub_text(json!({"id": id, "text": text, "final": true})) }
+                    }
+                    let Some(r) = &r else { continue };
+                    let tr = run(r, &audio).0;
                     if !tr.is_empty() { app.sub_text(json!({"id": id, "tr": tr, "final": done})) }
                 }
             }
@@ -274,7 +289,8 @@ impl App {
         let ai = gemini::key(&self.data).filter(|_| instant && c["gemini"] == true);
         let ai_model = c["geminiModel"].as_str().unwrap_or(gemini::MODEL).to_string();
         let target = c["translate"].as_str().unwrap_or("off").to_string();
-        let translator = if ai.is_none() && target == "en" { Some(self.translator(self.whisper_model(name)?, lang.to_string())?) } else { None };
+        // koreksi dan terjemahan selalu pakai Small: Base sering salah arti
+        let translator = if ai.is_none() && (instant || target == "en") { Some(self.translator(self.whisper_model("small")?, lang.to_string(), target == "en")?) } else { None };
         let stream = if instant { Some(recognizer(&self.stream_model()?, 2)?) } else { None };
         let sentence_model = if instant { None } else { Some(whisper(&self.whisper_model(name)?, lang, "transcribe")?) };
         let s = stream.as_ref().map(|r| r.create_stream());
@@ -285,8 +301,8 @@ impl App {
         let (mut seg, mut last, mut utt, mut slowest) = (Segmenter::default(), String::new(), Vec::new(), 0);
         let mut pre: VecDeque<f32> = VecDeque::new();
         let mut translated = 0; // panjang suara pada cuplikan terjemahan terakhir
-        let translate = |id: u64, audio: &[f32], done: bool| if let Some(t) = &translator {
-            let _ = t.send((id, audio.to_vec(), done));
+        let translate = |id: u64, audio: &[f32], done: Option<&str>| if let Some(t) = &translator {
+            let _ = t.send((id, audio.to_vec(), done.map(String::from)));
         };
         loop {
             let mut data = match rx.recv_timeout(Duration::from_secs(60)) {
@@ -312,13 +328,13 @@ impl App {
                 }
                 // terjemahan sementara selagi masih bicara, paling sering tiap 1 detik suara baru
                 if !end && !text.is_empty() && utt.len() >= translated + RATE {
-                    translate(id, &utt, false);
+                    translate(id, &utt, None);
                     translated = utt.len();
                 }
                 if end {
                     if !text.is_empty() {
                         self.sub_note(format!("instan: proses terlama {slowest} ms per potongan: {text}"));
-                        translate(id, &utt, true);
+                        translate(id, &utt, Some(&text));
                         if let Some(key) = &ai {
                             let (app, key, model, target, audio, draft) = (self.clone(), key.clone(), ai_model.clone(), target.clone(), utt.clone(), text.clone());
                             // di thread lain: kata berikutnya tidak ikut menunggu internet
@@ -344,7 +360,7 @@ impl App {
                     let ms = t.elapsed().as_millis() as u64;
                     self.sub_note(format!("whisper: kalimat {:.1} dtk, diproses {ms} ms: {text}", u.len() as f32 / RATE as f32));
                     self.sub_text(json!({"id": id, "text": text, "lang": detected, "final": true, "ms": ms}));
-                    if !text.is_empty() { translate(id, &u, true) }
+                    if !text.is_empty() { translate(id, &u, Some(&text)) }
                     id += 1;
                 }
             }

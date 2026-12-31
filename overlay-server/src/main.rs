@@ -11,6 +11,7 @@ mod tiktok;
 mod subtitle;
 mod gemini;
 mod obs;
+mod soundboard;
 use gifthist::{History, YtGift};
 use serde_json::{json, Map, Value};
 use std::{collections::{HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, sync::{mpsc, Arc, Mutex}, thread, time::Duration};
@@ -165,7 +166,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     let public = app.root.join("public");
     let page = match path {
         "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"),
-        "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
+        "/soundboard.js" | "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
         "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]), _ => None,
     };
     if let Some(p) = page {
@@ -235,6 +236,8 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         let text: String = param("q=").chars().take(300).collect();
         return match app.speak(&text, &param("v=")) { Ok((d, k)) => reply(&mut c, 200, k, &d), Err(e) => reply(&mut c, 400, "text/plain", e.as_bytes()) };
     }
+    if path == "/soundboard-events" { return stream(&mut c, soundboard::subscribe()) }
+    if path == "/api/soundboard" && method == "GET" { return reply(&mut c, 200, "application/json", soundboard::load(&app.data).as_bytes()) }
     if path == "/api/data" { return reply(&mut c, 200, "application/json", app.data_json().to_string().as_bytes()) }
     if method != "POST" { return reply(&mut c, 404, "text/plain", b"") }
     if origin.is_empty() { return reply(&mut c, 403, "text/plain", b"") }
@@ -261,6 +264,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         return reply(&mut c, 200, "application/json", b"{}");
     }
     match path {
+        "/api/soundboard" => soundboard::save(&app.data, &v)?,
         "/api/chat/style" => {
             let mut h = app.hub.lock().unwrap();
             if let Some(o) = v.as_object() { h.style.extend(o.clone()) }
@@ -368,8 +372,8 @@ fn main() -> std::io::Result<()> {
     // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
     let public = root.join("public");
     fs::create_dir_all(&public)?;
-    let pages: [(&str, &[u8]); 8] = [
-        ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")),
+    let pages: [(&str, &[u8]); 9] = [
+        ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")),
         ("subtitle-editor.js", include_bytes!("../../jalankan/public/subtitle-editor.js")), ("subtitle-mic.js", include_bytes!("../../jalankan/public/subtitle-mic.js")),
         ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
         ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
@@ -380,6 +384,7 @@ fn main() -> std::io::Result<()> {
     if let Some(c) = fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) { merge(&mut style, &c["chatStyle"]) }
     let mut style = style.as_object().cloned().unwrap_or_default();
     for k in ["Viewers", "Likes", "Total", "Fans"] { if style.remove(&format!("hide{k}")) == Some(Value::Bool(true)) { style.insert(format!("show{k}"), false.into()); } }
+    soundboard::start(&data);
     #[cfg(windows)]
     let data_dir = data.clone();
     let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
