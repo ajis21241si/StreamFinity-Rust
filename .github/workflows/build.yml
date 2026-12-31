@@ -25,3 +25,9 @@ jobs:
         with:
           name: StreamFinity
           path: StreamFinity.exe
+      - run: choco install innosetup --version=6.3.3 -y --no-progress --allow-downgrade
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamFinity-Setup
+          path: StreamFinity-Setup.exe
