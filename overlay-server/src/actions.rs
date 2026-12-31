@@ -1,9 +1,9 @@
 //! Port act() dan lB(): jalankan interaksi, plus data halaman utama
 use crate::{trigger, App};
 use serde_json::{json, Value};
-use std::{fs, io::{BufRead, BufReader, Write}, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::Arc, thread, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, io::Write, sync::Arc, thread, time::{SystemTime, UNIX_EPOCH}};
 
-pub type Keys = Option<(Child, ChildStdin, BufReader<ChildStdout>)>;
+pub type Keys = ();
 fn read_json(p: std::path::PathBuf) -> Option<Value> { fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()) }
 fn text(v: &Value) -> String { v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, String::from) }
 /// Ganti {nama} dengan isi kejadian
@@ -68,23 +68,12 @@ impl App {
     }
     pub fn press(&self, keys: &Value) -> Result<String, String> {
         let lines = trigger::parse_keys(&text(&keys["text"]))?;
-        let mut guard = self.keys.lock().unwrap();
-        if guard.is_none() {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(if cfg!(windows) { "keys.exe" } else { "keys" });
-            let mut cmd = Command::new(exe);
-            #[cfg(windows)]
-            std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-            let mut ch = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("keys.exe: {e}"))?;
-            let (i, o) = (ch.stdin.take().unwrap(), BufReader::new(ch.stdout.take().unwrap()));
-            *guard = Some((ch, i, o));
-        }
-        let (_, i, o) = guard.as_mut().unwrap();
+        let _one_at_a_time = self.keys.lock().unwrap();
         let mut title = String::new();
         for _ in 0..keys["repeat"].as_u64().unwrap_or(1).clamp(1, 50) {
             for l in &lines {
-                let mut r = String::new();
-                if writeln!(i, "{l}").is_err() || o.read_line(&mut r).unwrap_or(0) == 0 { *guard = None; return Err("keys.exe berhenti".into()) }
-                match r.trim_end().split_once('|') { Some(("ok", t)) => if !t.is_empty() { title = t.into() }, Some((_, e)) => return Err(e.into()), None => return Err(r) }
+                let t = crate::keys::send(l)?;
+                if !t.is_empty() { title = t }
             }
         }
         Ok(title)

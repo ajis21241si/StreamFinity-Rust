@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod gui;
 mod actions;
+mod keys;
 mod trigger;
 mod instagram;
 mod youtube;
@@ -93,7 +94,7 @@ fn mime(p: &Path) -> &'static str {
     }
 }
 fn reply(c: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
-    write!(c, "HTTP/1.1 {code} OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: {}\r\nConnection: close\r\n\r\n", body.len(), if kind.starts_with("image/") { "max-age=3600" } else { "no-cache" })?;
+    write!(c, "HTTP/1.1 {code} OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: {}\r\nConnection: close\r\n\r\n", body.len(), if code == 200 && kind.starts_with("image/") { "max-age=3600" } else { "no-cache" })?;
     c.write_all(body)
 }
 fn file(c: &mut TcpStream, p: PathBuf) -> std::io::Result<()> {
@@ -373,6 +374,42 @@ fn main() -> std::io::Result<()> {
     // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
     let public = root.join("public");
     fs::create_dir_all(&public)?;
+    // suara bawaan: ditulis ke folder sfx bila belum ada
+    let sounds: [(&str, &[u8]); 28] = [
+        ("sfx-angels.mp3", include_bytes!("../../jalankan/public/sfx-angels.mp3")),
+        ("sfx-baby cry.mp3", include_bytes!("../../jalankan/public/sfx-baby cry.mp3")),
+        ("sfx-bald smack.mp3", include_bytes!("../../jalankan/public/sfx-bald smack.mp3")),
+        ("sfx-bonk.mp3", include_bytes!("../../jalankan/public/sfx-bonk.mp3")),
+        ("sfx-boo-womp.mp3", include_bytes!("../../jalankan/public/sfx-boo-womp.mp3")),
+        ("sfx-bruh.mp3", include_bytes!("../../jalankan/public/sfx-bruh.mp3")),
+        ("sfx-cash register.mp3", include_bytes!("../../jalankan/public/sfx-cash register.mp3")),
+        ("sfx-childern yay.mp3", include_bytes!("../../jalankan/public/sfx-childern yay.mp3")),
+        ("sfx-discord leave.mp3", include_bytes!("../../jalankan/public/sfx-discord leave.mp3")),
+        ("sfx-fah.mp3", include_bytes!("../../jalankan/public/sfx-fah.mp3")),
+        ("sfx-fail.mp3", include_bytes!("../../jalankan/public/sfx-fail.mp3")),
+        ("sfx-fart extra.mp3", include_bytes!("../../jalankan/public/sfx-fart extra.mp3")),
+        ("sfx-fart.mp3", include_bytes!("../../jalankan/public/sfx-fart.mp3")),
+        ("sfx-getout.mp3", include_bytes!("../../jalankan/public/sfx-getout.mp3")),
+        ("sfx-mario death.mp3", include_bytes!("../../jalankan/public/sfx-mario death.mp3")),
+        ("sfx-nope.mp3", include_bytes!("../../jalankan/public/sfx-nope.mp3")),
+        ("sfx-pan hit.mp3", include_bytes!("../../jalankan/public/sfx-pan hit.mp3")),
+        ("sfx-piw.mp3", include_bytes!("../../jalankan/public/sfx-piw.mp3")),
+        ("sfx-prikitiw.mp3", include_bytes!("../../jalankan/public/sfx-prikitiw.mp3")),
+        ("sfx-punch.mp3", include_bytes!("../../jalankan/public/sfx-punch.mp3")),
+        ("sfx-quack.mp3", include_bytes!("../../jalankan/public/sfx-quack.mp3")),
+        ("sfx-shock.mp3", include_bytes!("../../jalankan/public/sfx-shock.mp3")),
+        ("sfx-spongebob dissapointed.mp3", include_bytes!("../../jalankan/public/sfx-spongebob dissapointed.mp3")),
+        ("sfx-tada.mp3", include_bytes!("../../jalankan/public/sfx-tada.mp3")),
+        ("sfx-tamatlah sudah alkisah kami.mp3", include_bytes!("../../jalankan/public/sfx-tamatlah sudah alkisah kami.mp3")),
+        ("sfx-theet chattering.mp3", include_bytes!("../../jalankan/public/sfx-theet chattering.mp3")),
+        ("sfx-vineboom.mp3", include_bytes!("../../jalankan/public/sfx-vineboom.mp3")),
+        ("sfx-windows error.mp3", include_bytes!("../../jalankan/public/sfx-windows error.mp3")),
+    ];
+    let sfx = root.join("sfx");
+    let _ = fs::create_dir_all(&sfx);
+    for (name, bytes) in sounds {
+        if !sfx.join(name).exists() { let _ = fs::write(sfx.join(name), bytes); }
+    }
     let pages: [(&str, &[u8]); 16] = [
         ("overlay.html", include_bytes!("../../jalankan/public/overlay.html")), ("stats.html", include_bytes!("../../jalankan/public/stats.html")), ("roll.js", include_bytes!("../../jalankan/public/roll.js")), ("icon.png", include_bytes!("../../jalankan/public/icon.png")), ("tt.png", include_bytes!("../../jalankan/public/tt.png")), ("yt.png", include_bytes!("../../jalankan/public/yt.png")), ("ig.png", include_bytes!("../../jalankan/public/ig.png")),
         ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")),
@@ -389,7 +426,7 @@ fn main() -> std::io::Result<()> {
     soundboard::start(&data);
     #[cfg(windows)]
     let data_dir = data.clone();
-    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(None), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
+    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(()), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
     let listener = TcpListener::bind("127.0.0.1:3777")?;
     app.rt.spawn(app.clone().tt_gift_list(None));
     println!("Overlay: http://localhost:3777/overlay?screen=1  Chat: http://localhost:3777/chat");
