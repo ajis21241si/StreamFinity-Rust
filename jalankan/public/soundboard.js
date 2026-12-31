@@ -27,6 +27,8 @@ root.innerHTML = `<style>
 <small id="sblog"></small>
 `;
 
+const SFX = ["angels", "baby cry", "bald smack", "bonk", "boo-womp", "bruh", "cash register", "childern yay", "discord leave", "fah", "fail", "fart extra", "fart", "getout", "mario death", "nope", "pan hit", "piw", "prikitiw", "punch", "quack", "shock", "spongebob dissapointed", "tada", "tamatlah sudah alkisah kami", "theet chattering", "vineboom", "windows error"];
+const sfxFile = (name) => `sfx-${name}.mp3`;
 const note = (t) => { $("sblog").textContent = t; };
 const all = () => cfg.pages.flatMap((p) => p.buttons);
 const save = () => fetch("/api/soundboard", { method: "POST", body: JSON.stringify(cfg) }).then((r) => { if (!r.ok) note("Gagal menyimpan"); });
@@ -126,6 +128,10 @@ function edit() {
     el("h3", { textContent: `Pengaturan: ${b.name}` }),
     field("Nama", "name", {}), field("Ikon", "icon", { size: 3 }), field("Warna", "color", { type: "color" }),
     info(b),
+    el("label", {}, "Suara bawaan ", el("select", { onchange: (e) => {
+      if (!e.target.value) return;
+      stop(b.id); b.file = e.target.value; save(); draw(); edit();
+    } }, el("option", { value: "", textContent: "— pilih —" }), ...SFX.map((n) => el("option", { value: sfxFile(n), textContent: n, selected: b.file === sfxFile(n) })))),
     el("label", {}, b.file ? "Ganti audio " : "Upload audio ", file),
     field("Volume", "volume", { type: "range", min: 0, max: 1, step: 0.01 }), field("Kecepatan", "rate", { type: "range", min: 0.5, max: 2, step: 0.1 }),
     field("Loop", "loop", { type: "checkbox" }), mode,
@@ -187,6 +193,11 @@ for (const p of cfg.pages) if (p.name === "Bonkyo V8 Pro") p.name = "Halaman 1";
 if (!cfg.v2) { for (const b of all()) if (b.mode === "restart") b.mode = "stop"; cfg.v2 = true; save(); }
 $("sbvol").value = cfg.volume; $("sbpct").textContent = percent(cfg.volume);
 for (const b of all()) delete b.audio; // sisa deteksi suara lama
+// sekali saja: halaman berisi semua suara bawaan
+if (!cfg.sfxAdded) {
+  cfg.pages.push({ name: "SFX Meme", buttons: SFX.map((n) => ({ ...make(n), file: sfxFile(n) })) });
+  cfg.sfxAdded = true;
+}
 save();
 for (const b of all()) if (b.file) load(b.file).catch((e) => note(`${b.name}: ${e.message}`));
 draw();
