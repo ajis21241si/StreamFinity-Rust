@@ -166,7 +166,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     let public = app.root.join("public");
     let page = match path {
         "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"),
-        "/soundboard.js" | "/soundmatch.js" | "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
+        "/soundboard.js" | "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
         "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]), _ => None,
     };
     if let Some(p) = page {
@@ -373,8 +373,8 @@ fn main() -> std::io::Result<()> {
     // halaman ikut di dalam exe: cukup ganti StreamFinity.exe untuk memperbarui tampilan
     let public = root.join("public");
     fs::create_dir_all(&public)?;
-    let pages: [(&str, &[u8]); 10] = [
-        ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")), ("soundmatch.js", include_bytes!("../../jalankan/public/soundmatch.js")),
+    let pages: [(&str, &[u8]); 9] = [
+        ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")),
         ("subtitle-editor.js", include_bytes!("../../jalankan/public/subtitle-editor.js")), ("subtitle-mic.js", include_bytes!("../../jalankan/public/subtitle-mic.js")),
         ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
         ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
