@@ -289,17 +289,8 @@ for (const [id, k] of [["gemini", "gemini"], ["gmodel", "geminiModel"]]) $(id).o
 const obsButton = document.createElement("button");
 obsButton.textContent = "Overlay OBS"; obsButton.style.marginRight = "8px";
 document.getElementById("subtest").before(obsButton);
-const obsBox = document.createElement("div");
-obsBox.className = "card"; obsBox.hidden = true; obsBox.style.marginBottom = "12px";
-document.querySelector(".layout").before(obsBox);
-fetch("/api/obs").then((r) => r.json()).then((o) => {
-  hasKey(o.key);
-  const line = (text, tag = "p") => { const el = document.createElement(tag); el.textContent = text; obsBox.append(el); };
-  line("Agar overlay muncul walau OBS dibuka lebih dulu: di OBS tambah Browser, centang Local file, pilih file dari folder ini:");
-  line(o.dir, "b");
-  if (o.missing.length) { line(`Perhatian: file berikut tidak ada di ${o.folder}: ${o.missing.join(", ")}. Overlay interaksi, statistik, atau logo tidak akan tampil. Salin folder "public" lama ke samping StreamFinity.exe.`); obsBox.hidden = false; }
-});
-obsButton.onclick = () => { obsBox.hidden = !obsBox.hidden; if (!obsBox.hidden) post("/api/obs/open"); };
+fetch("/api/obs").then((r) => r.json()).then((o) => hasKey(o.key));
+obsButton.onclick = () => post("/api/obs/open");
 
 // ---- tes subtitle ----
 document.getElementById("subtest").onclick = () => { tab.onclick(); $("testbox").hidden = false; $("testbox").scrollIntoView(); };

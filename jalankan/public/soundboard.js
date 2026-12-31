@@ -22,12 +22,10 @@ root.innerHTML = `<style>
 #sbg b{font-size:34px}#sbg .play{outline:3px solid var(--blue);box-shadow:0 0 18px var(--blue)}#sbg .sel{border-color:#fff}
 #sb-deck .card{margin:0 0 16px}#sb-deck .bar{margin-bottom:12px}#sblog{display:block;margin-bottom:12px}</style>
 <div class="bar"><input id="sbq" class="grow" placeholder="Cari suara...">
-<label>Volume <input id="sbvol" type="range" min="0" max="1" step="0.05"></label></div>
+<label>Volume <input id="sbvol" type="range" min="0" max="1" step="0.01"> <b id="sbpct"></b></label></div>
 <div class="bar" id="sbpages"></div><div id="sbg"></div><div class="card" id="sbedit" hidden></div>
 <small id="sblog"></small>
-<div class="card"><h3>Cadangan pengaturan</h3><small>Menyimpan susunan tombol dan hotkey, tanpa file audio. Tidak perlu dipakai untuk memasukkan suara.</small>
-<div class="bar"><button id="sbexp">Simpan cadangan ke Downloads</button><label>Pulihkan dari cadangan (.json) <input type="file" id="sbimp" accept=".json"></label></div>
-</div>`;
+`;
 
 const note = (t) => { $("sblog").textContent = t; };
 const all = () => cfg.pages.flatMap((p) => p.buttons);
@@ -52,7 +50,7 @@ async function play(b) {
     if (b.mode === "restart") stop(b.id);
   }
   const a = new Audio();
-  Object.assign(a, { volume: b.volume * cfg.volume, playbackRate: b.rate, loop: !!b.loop, base: b.volume });
+  Object.assign(a, { volume: b.volume * cfg.volume, playbackRate: b.rate, loop: !!b.loop, btn: b });
   const list = playing.get(b.id) ?? new Set();
   playing.set(b.id, list.add(a));
   a.onended = () => { list.delete(a); if (!list.size && playing.get(b.id) === list) playing.delete(b.id); draw(); };
@@ -64,6 +62,9 @@ async function play(b) {
   } catch (e) { note(`Gagal memutar: ${e.message}`); a.onended(); }
 }
 
+const percent = (v) => `${Math.round(v * 100)}%`;
+// terapkan volume ke suara yang sedang diputar
+const applyVolume = () => { for (const list of playing.values()) for (const a of list) a.volume = a.btn.volume * cfg.volume; };
 const label = (b) => [b.file && "♪", b.key?.label, b.midi && `MIDI ${b.midi}`].filter(Boolean).join(" · ");
 function draw() {
   const q = $("sbq").value.toLowerCase();
@@ -102,7 +103,13 @@ function edit() {
     const i = el("input", props);
     if (props.type === "checkbox") i.checked = !!b[key]; else i.value = b[key];
     i.onchange = () => { b[key] = props.type === "checkbox" ? i.checked : props.type === "range" ? +i.value : i.value; save(); draw(); };
-    return el("label", {}, `${text} `, i);
+    const row = el("label", {}, `${text} `, i);
+    if (key === "volume") {
+      const pct = el("b", { textContent: percent(b.volume) });
+      i.oninput = () => { b.volume = +i.value; pct.textContent = percent(b.volume); applyVolume(); };
+      row.append(" ", pct);
+    }
+    return row;
   };
   const file = el("input", { type: "file", accept: ".mp3,.wav,.ogg" });
   file.onchange = async () => {
@@ -120,7 +127,7 @@ function edit() {
     field("Nama", "name", {}), field("Ikon", "icon", { size: 3 }), field("Warna", "color", { type: "color" }),
     info(b),
     el("label", {}, b.file ? "Ganti audio " : "Upload audio ", file),
-    field("Volume", "volume", { type: "range", min: 0, max: 1, step: 0.05 }), field("Kecepatan", "rate", { type: "range", min: 0.5, max: 2, step: 0.1 }),
+    field("Volume", "volume", { type: "range", min: 0, max: 1, step: 0.01 }), field("Kecepatan", "rate", { type: "range", min: 0.5, max: 2, step: 0.1 }),
     field("Loop", "loop", { type: "checkbox" }), mode,
     el("div", { className: "bar" },
       button(learning === b ? "Tekan tombol... (batal)" : "Masukan Hotkey", () => {
@@ -169,21 +176,8 @@ async function midi() {
     } catch {}
 }
 $("sbq").oninput = draw;
-$("sbvol").oninput = () => { cfg.volume = +$("sbvol").value; for (const l of playing.values()) for (const a of l) a.volume = a.base * cfg.volume; };
+$("sbvol").oninput = () => { cfg.volume = +$("sbvol").value; $("sbpct").textContent = percent(cfg.volume); applyVolume(); };
 $("sbvol").onchange = save;
-$("sbexp").onclick = async () => {
-  await save();
-  const r = await fetch("/api/soundboard/export", { method: "POST" });
-  note(r.ok ? "Tersimpan: Downloads/streamfinity-soundboard.json" : "Gagal menyimpan cadangan");
-};
-$("sbimp").onchange = async () => {
-  try {
-    const v = JSON.parse(await $("sbimp").files[0].text());
-    if (!v.pages?.[0]?.buttons) throw new Error("bukan konfigurasi soundboard");
-    cfg = v; page = 0; sel = null; save(); draw(); edit();
-  } catch (e) { note(`Import gagal: ${e.message}`); }
-};
-
 cfg = await (await fetch("/api/soundboard")).json();
 if (!cfg.pages) cfg = { volume: 1, output: "", pages: [{ name: "Halaman 1", buttons: [] }] };
 cfg = { volume: 1, ...cfg };
@@ -191,7 +185,7 @@ delete cfg.output; // suara selalu ke output default Windows
 for (const p of cfg.pages) if (p.name === "Bonkyo V8 Pro") p.name = "Halaman 1";
 // pengaturan lama: klik = putar, klik lagi = stop
 if (!cfg.v2) { for (const b of all()) if (b.mode === "restart") b.mode = "stop"; cfg.v2 = true; save(); }
-$("sbvol").value = cfg.volume;
+$("sbvol").value = cfg.volume; $("sbpct").textContent = percent(cfg.volume);
 for (const b of all()) delete b.audio; // sisa deteksi suara lama
 save();
 for (const b of all()) if (b.file) load(b.file).catch((e) => note(`${b.name}: ${e.message}`));
