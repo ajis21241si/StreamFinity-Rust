@@ -9,7 +9,7 @@ type R<T> = Result<T, String>;
 fn e<T: std::fmt::Display>(x: T) -> String { x.to_string() }
 fn cap(re: &str, s: &str) -> Option<String> { Regex::new(re).unwrap().captures(s).map(|c| c[1].to_string()) }
 /// e.simpleText atau gabungan runs
-fn kn(v: &Value) -> String {
+pub(crate) fn kn(v: &Value) -> String {
     if let Some(s) = v["simpleText"].as_str() { return s.into() }
     v["runs"].as_array().into_iter().flatten().map(|r| r["text"].as_str().or_else(|| if r["emoji"]["isCustomEmoji"] == true { r["emoji"]["shortcuts"][0].as_str() } else { r["emoji"]["emojiId"].as_str() }).unwrap_or("")).collect()
 }
@@ -138,7 +138,7 @@ impl Catalog {
 }
 // ---- jaringan ----
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
-fn page(c: &Client, url: &str) -> R<String> {
+pub(crate) fn page(c: &Client, url: &str) -> R<String> {
     // coba lagi sekali jika jaringan macet
     fetch_page(c, url).or_else(|m| if m.starts_with("YouTube menjawab") { Err(m) } else { fetch_page(c, url) })
 }

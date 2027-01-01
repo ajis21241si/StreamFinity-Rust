@@ -1,5 +1,5 @@
 //! Song Request: perintah chat, antrean, moderasi. Lagu diputar pemutar resmi YouTube di /song-overlay
-use crate::{roles, App};
+use crate::{roles, youtube::{kn, page}, App};
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::{mpsc, Arc, Mutex, OnceLock}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
@@ -9,7 +9,7 @@ static LAST: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 fn defaults() -> Value {
-    json!({"cfg":{"on":false,"cmd":"!sr,!song,!request","who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":"","key":""},
+    json!({"cfg":{"on":true,"cmd":"!sr,!song,!request","who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":""},
         "queue":[],"pending":[],"history":[],"now":null,"paused":false,"volume":60,"notice":null})
 }
 fn list<'a>(s: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
@@ -27,42 +27,39 @@ pub fn video_id(q: &str) -> Option<String> {
     let re = regex::Regex::new(r"(?:[?&]v=|youtu\.be/|youtube\.com/(?:shorts|embed)/)([\w-]{11})").unwrap();
     re.captures(q).map(|c| c[1].to_string())
 }
-/// "PT1H2M3S" -> detik
-fn seconds(iso: &str) -> u64 {
-    let (mut total, mut n) = (0, 0);
-    for c in iso.chars() {
-        if let Some(d) = c.to_digit(10) { n = n * 10 + u64::from(d); continue }
-        total += n * match c { 'D' => 86400, 'H' => 3600, 'M' => 60, 'S' => 1, _ => 0 };
-        n = 0;
+/// kumpulkan semua hasil video dari halaman pencarian
+fn videos<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+    match v {
+        Value::Object(o) => for (k, x) in o { if k == "videoRenderer" { out.push(x) } else { videos(x, out) } },
+        Value::Array(a) => for x in a { videos(x, out) },
+        _ => {}
     }
-    total
 }
-fn get(url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+/// hasil pertama yang punya durasi (siaran live tidak punya)
+fn pick(data: &Value) -> Option<Value> {
+    let mut all = vec![];
+    videos(data, &mut all);
+    all.into_iter().find_map(|v| {
+        let length = v["lengthText"]["simpleText"].as_str()?;
+        let sec = length.split(':').fold(0u64, |t, p| t * 60 + p.parse::<u64>().unwrap_or(0));
+        Some(json!({"video":v["videoId"].as_str()?,"title":kn(&v["title"]),"channel":kn(&v["ownerText"]),"seconds":sec}))
+    })
+}
+/// Tanpa API key: link dibaca lewat oEmbed, judul dicari lewat halaman pencarian YouTube
+fn lookup(q: &str) -> Result<Value, String> {
     let c = reqwest::blocking::Client::builder().timeout(Duration::from_secs(12)).build().map_err(|e| e.to_string())?;
-    let r = c.get(url).query(query).send().map_err(|_| "YouTube tidak bisa dihubungi".to_string())?;
-    if !r.status().is_success() { return Err(format!("YouTube menolak ({}): cek link, API key, atau kuota", r.status().as_u16())) }
-    r.json().map_err(|e| e.to_string())
-}
-/// Cari metadata lewat layanan resmi: Data API (pakai key) atau oEmbed (link saja, tanpa key)
-fn lookup(q: &str, key: &str) -> Result<Value, String> {
-    let api = "https://www.googleapis.com/youtube/v3";
-    let mut id = video_id(q);
-    if key.is_empty() {
-        let id = id.ok_or("Cari lewat judul butuh YouTube API key. Tanpa key, kirim link YouTube")?;
-        let j = get("https://www.youtube.com/oembed", &[("format", "json"), ("url", &format!("https://www.youtube.com/watch?v={id}"))])?;
+    if let Some(id) = video_id(q) {
+        let url = format!("https://www.youtube.com/watch?v={id}");
+        let r = c.get("https://www.youtube.com/oembed").query(&[("format", "json"), ("url", url.as_str())]).send().map_err(|_| "YouTube tidak bisa dihubungi")?;
+        if !r.status().is_success() { return Err("Video tidak bisa diputar".into()) }
+        let j: Value = r.json().map_err(|e| e.to_string())?;
         return Ok(json!({"video":id,"title":j["title"],"channel":j["author_name"],"seconds":0}));
     }
-    if id.is_none() {
-        let j = get(&format!("{api}/search"), &[("part", "snippet"), ("type", "video"), ("videoEmbeddable", "true"), ("maxResults", "1"), ("q", q), ("key", key)])?;
-        id = j["items"][0]["id"]["videoId"].as_str().map(String::from);
-    }
-    let id = id.ok_or("Lagu tidak ditemukan")?;
-    let j = get(&format!("{api}/videos"), &[("part", "snippet,contentDetails,status"), ("id", &id), ("key", key)])?;
-    let v = &j["items"][0];
-    if v.is_null() || v["status"]["embeddable"] == false { return Err("Video tidak tersedia untuk diputar".into()) }
-    if v["snippet"]["liveBroadcastContent"] != "none" { return Err("Video live tidak bisa direquest".into()) }
-    if v["contentDetails"]["contentRating"]["ytRating"] == "ytAgeRestricted" { return Err("Video dibatasi usia".into()) }
-    Ok(json!({"video":id,"title":v["snippet"]["title"],"channel":v["snippet"]["channelTitle"],"seconds":seconds(v["contentDetails"]["duration"].as_str().unwrap_or(""))}))
+    let url = reqwest::Url::parse_with_params("https://www.youtube.com/results", &[("search_query", q), ("sp", "EgIQAQ==")]).map_err(|e| e.to_string())?;
+    let h = page(&c, url.as_str())?;
+    let data: Value = regex::Regex::new(r"(?:var ytInitialData|window\[.ytInitialData.\])\s*=\s*").unwrap().find(&h)
+        .and_then(|m| serde_json::Deserializer::from_str(&h[m.end()..]).into_iter::<Value>().next()?.ok()).unwrap_or_default();
+    pick(&data).ok_or("Lagu tidak ditemukan".into())
 }
 fn blocked(cfg: &Value, texts: &[&Value]) -> bool {
     let all = texts.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n").to_lowercase();
@@ -107,11 +104,10 @@ impl App {
     }
     /// dikirim ke dashboard dan overlay; API key tidak ikut
     pub fn song_state(&self) -> Value {
-        self.song(|s| { let mut v = s.clone(); v["hasKey"] = (v["cfg"]["key"] != "").into(); v["cfg"]["key"] = "".into(); v })
+        self.song(|s| s.clone())
     }
     fn song_request(&self, q: &str, by: &str, platform: &str, manual: bool) -> Result<(), String> {
-        let key = self.song(|s| s["cfg"]["key"].as_str().unwrap_or("").to_string());
-        let mut item = lookup(q, &key)?; // jaringan di luar kunci
+        let mut item = lookup(q)?; // jaringan di luar kunci
         item["by"] = by.into();
         item["platform"] = platform.into();
         self.song(|s| add(s, item, manual))
@@ -180,12 +176,7 @@ impl App {
                 "shuffle" => { let l = list(s, "queue"); let mut r = now_ms(); for i in (1..l.len()).rev() { r = r.wrapping_mul(6364136223846793005).wrapping_add(1); l.swap(i, (r >> 33) as usize % (i + 1)) } }
                 "clear" => { s["queue"] = json!([]); s["pending"] = json!([]) }
                 "volume" => s["volume"] = v["volume"].as_u64().unwrap_or(60).min(100).into(),
-                "config" => {
-                    let mut c = v["cfg"].clone();
-                    // kolom key kosong = pakai key yang sudah tersimpan
-                    if c["key"] == "" { if let Some(o) = c.as_object_mut() { o.remove("key"); } }
-                    crate::merge(&mut s["cfg"], &c)
-                }
+                "config" => crate::merge(&mut s["cfg"], &v["cfg"]),
                 _ => return Err("Perintah tidak dikenal".to_string()),
             }
             Ok(())
@@ -208,7 +199,8 @@ mod tests {
     use super::*;
     #[test]
     fn antrean() {
-        assert_eq!(seconds("PT1H2M3S"), 3723);
+        let found = pick(&json!({"a":[{"videoRenderer":{"videoId":"live"}},{"videoRenderer":{"videoId":"x","lengthText":{"simpleText":"1:02:03"},"title":{"runs":[{"text":"T"}]}}}]})).unwrap();
+        assert_eq!((found["video"].as_str(), found["seconds"].as_u64()), (Some("x"), Some(3723)));
         assert_eq!(video_id("https://youtu.be/abcdefghijk").unwrap(), "abcdefghijk");
         let mut s = defaults();
         let song = json!({"video":"a","title":"t","by":"Budi","platform":"tt"});

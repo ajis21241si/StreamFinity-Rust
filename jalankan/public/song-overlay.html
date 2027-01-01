@@ -1,10 +1,10 @@
 <!doctype html><meta charset="utf-8"><title>Song Request Overlay</title>
-<style>body{margin:0;background:transparent;color:#fff;font:16px system-ui,sans-serif;width:420px}div.box{background:#000b;border:1px solid #1d6bff;border-radius:12px;padding:10px;margin-bottom:8px}#player{width:320px;height:200px}[hidden]{display:none}progress{width:100%}</style>
+<style>body{margin:0;background:transparent;color:#fff;font:16px system-ui,sans-serif;width:420px}div.box{background:#000b;border:1px solid #1d6bff;border-radius:12px;padding:10px;margin-bottom:8px}#player{width:320px;height:200px}#thumb{width:100%;border-radius:8px}[hidden]{display:none}progress{width:100%}</style>
 <div class="box" id="note" hidden></div>
-<div class="box" id="card" hidden><div id="player"></div><b id="title"></b><div id="by"></div><progress id="bar" max="1" value="0"></progress><small id="up"></small></div>
-<script src="https://www.youtube.com/iframe_api"></script>
+<div class="box" id="card" hidden><div id="player"></div><img id="thumb" alt="" hidden><b id="title"></b><div id="by"></div><progress id="bar" max="1" value="0"></progress><small id="up"></small></div>
 <script>
-const $ = (x) => document.getElementById(x), mute = location.search.includes("mute=1");
+const $ = (x) => document.getElementById(x), mute = location.search.includes("mute=1"), app = location.search.includes("app=1");
+if (app) { document.documentElement.style.colorScheme = "dark"; document.body.style.width = "342px"; }
 let player, ready = false, current = null, seen = 0, first = true;
 const post = (b) => fetch("/api/song", {method:"POST", body:JSON.stringify(b)});
 window.onYouTubeIframeAPIReady = () => { player = new YT.Player("player", {width:320, height:200, playerVars:{autoplay:1, rel:0}, events:{
@@ -18,20 +18,24 @@ async function tick() {
     if (note && note.id !== seen) { seen = note.id; if (!first) { $("note").textContent = [note.title, note.item?.title, note.item?.by].filter(Boolean).join(" • "); $("note").hidden = false; setTimeout(() => $("note").hidden = true, 6000); } }
     first = false;
     $("card").hidden = !n;
+    if (app) parent.postMessage({song: !!n || !$("note").hidden}, location.origin);
+    if (n) { $("title").textContent = n.title; $("by").textContent = `${n.channel} • request ${n.by}`; $("up").textContent = s.queue.length ? `Berikutnya: ${s.queue[0].title} (${s.queue.length} antre)` : ""; }
+    if (mute && n) $("thumb").src = `https://i.ytimg.com/vi/${n.video}/mqdefault.jpg`;
     if (ready) {
       if (!n) { if (current) player.stopVideo(); current = null; }
       else {
         if (n.id !== current) { current = n.id; player.loadVideoById(n.video); }
-        mute ? player.mute() : player.setVolume(s.volume);
+        player.setVolume(s.volume);
         const st = player.getPlayerState();
         if (s.paused && st === 1) player.pauseVideo(); if (!s.paused && st === 2) player.playVideo();
-        $("title").textContent = n.title; $("by").textContent = `${n.channel} • request ${n.by} (${n.platform})`;
         $("bar").value = player.getCurrentTime() / (player.getDuration() || 1);
-        $("up").textContent = s.queue.length ? `Berikutnya: ${s.queue[0].title} (${s.queue.length} antre)` : "";
       }
     }
   } catch (e) {}
   setTimeout(tick, 1000);
 }
+// mode mute=1 hanya menampilkan info, suaranya diputar aplikasi
+if (mute) { $("player").hidden = true; $("thumb").hidden = false; $("bar").hidden = true; }
+else { const api = document.createElement("script"); api.src = "https://www.youtube.com/iframe_api"; document.head.append(api); }
 tick();
 </script>
