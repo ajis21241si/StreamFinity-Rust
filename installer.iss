@@ -11,6 +11,12 @@ OutputBaseFilename=StreamFinity-Setup
 SetupIconFile=overlay-server\icon.ico
 UninstallDisplayIcon={app}\StreamFinity.exe
 
+[Tasks]
+Name: "autostart"; Description: "Jalankan StreamFinity otomatis saat Windows menyala (overlay siap sebelum OBS / TikTok Live Studio dibuka)"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "StreamFinity"; ValueData: """{app}\StreamFinity.exe"""; Flags: uninsdeletevalue; Tasks: autostart
+
 [Files]
 Source: "StreamFinity.exe"; DestDir: "{app}"; Flags: ignoreversion
 
