@@ -1,18 +1,16 @@
-//! Kartu "show alert" desain 2-8: bingkai gambar, foto penonton, dan teks yang selalu muat
+//! Kartu "show alert" desain 2-7: bingkai warna, foto penonton, dan teks yang selalu muat
 use serde_json::Value;
 use wasm_bindgen::{prelude::*, JsCast};
 use web_sys::{Document, HtmlElement};
 
-/// ukuran gambar, lingkaran foto (x, y, diameter), kotak teks (x, y, lebar, tinggi), dalam piksel gambar
-struct Frame { size: (f64, f64), face: (f64, f64, f64), text: (f64, f64, f64, f64) }
-const FRAMES: [Frame; 7] = [
-    Frame { size: (1800.0, 480.0), face: (44.0, 34.0, 396.0), text: (510.0, 40.0, 1090.0, 390.0) },
-    Frame { size: (718.0, 324.0), face: (58.0, 77.0, 211.0), text: (310.0, 98.0, 352.0, 170.0) },
-    Frame { size: (722.0, 339.0), face: (62.0, 100.0, 202.0), text: (310.0, 122.0, 355.0, 170.0) },
-    Frame { size: (716.0, 305.0), face: (70.0, 69.0, 186.0), text: (305.0, 80.0, 350.0, 170.0) },
-    Frame { size: (718.0, 301.0), face: (67.0, 76.0, 183.0), text: (300.0, 85.0, 335.0, 170.0) },
-    Frame { size: (713.0, 309.0), face: (67.0, 89.0, 183.0), text: (305.0, 97.0, 360.0, 170.0) },
-    Frame { size: (716.0, 339.0), face: (76.0, 111.0, 174.0), text: (305.0, 115.0, 350.0, 170.0) },
+const BASE: &str = r##"<div class="bar"><svg class="ghost" viewBox="0 0 100 100"><path d="M8 40h84v18H8zM14 60h72v38H14zM50 38C20 40 14 8 34 10c10 1 15 16 16 22 1-6 6-21 16-22 20-2 14 30-16 28z"/></svg><b>✦</b></div><div class="pf"><svg viewBox="0 0 100 100"><path d="M8 40h84v18H8zM14 60h72v38H14z"/><path d="M50 38C20 40 14 8 34 10c10 1 15 16 16 22 1-6 6-21 16-22 20-2 14 30-16 28zM43 40h14v58H43z" fill="var(--c)" stroke="#fff" stroke-width="3"/></svg></div>"##;
+const DECO: [&str; 6] = [
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="translate(60 0)"><g transform="scale(.55) translate(-238 0)"><path d="M238 8l14-4-8 34-7 1zM262 22l11 8-24 22-5-5zM272 52l3 12-31 5-2-7z" fill="#ffd829" stroke="#101018" stroke-width="3"/></g></g></svg>"##,
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="scale(.55)"><path d="M10 48L4 8l24 16L44 0l16 24 24-14-8 40z" fill="#ffc414" stroke="#5a3200" stroke-width="4"/></g><g transform="translate(72 0)"><g transform="scale(.55) translate(-262 0)"><path d="M262 4Q262 26 284 26Q262 26 262 48Q262 26 240 26Q262 26 262 4Z" fill="#ffd84a"/></g></g><g transform="translate(78 0)"><g transform="scale(.55) translate(-274 0)"><path d="M274 54Q274 66 286 66Q274 66 274 78Q274 66 262 66Q274 66 274 54Z" fill="#ffd84a"/></g></g></svg>"##,
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="translate(68 0)"><g transform="scale(.55) translate(-256 0)"><path d="M256 8l8 17 19 2-14 13 4 19-17-10-17 10 4-19-14-13 19-2z" fill="#f3a8ff" stroke="#3a0a6e" stroke-width="3"/></g></g><g transform="translate(78 0)"><g transform="scale(.55) translate(-274 0)"><path d="M274 69Q274 80 285 80Q274 80 274 91Q274 80 263 80Q274 80 274 69Z" fill="#fff"/></g></g></svg>"##,
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="scale(.55)"><path transform="translate(24 26) scale(2.0)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g><g transform="translate(70 0)"><g transform="scale(.55) translate(-258 0)"><path transform="translate(258 30) scale(1.6)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g></g><g transform="translate(74 0)"><g transform="scale(.55) translate(-268 0)"><path transform="translate(268 68) scale(0.9)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g></g></svg>"##,
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="scale(.55)"><path transform="translate(20 34) scale(1.9)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g><g transform="translate(70 0)"><g transform="scale(.55) translate(-258 0)"><path transform="translate(258 28) scale(2.0)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g></g><g transform="translate(76 0)"><g transform="scale(.55) translate(-270 0)"><path transform="translate(270 70) scale(0.9)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g></g></svg>"##,
+    r##"<svg class="deco" viewBox="0 0 300 100"><g transform="scale(.55)"><path transform="translate(20 32) scale(1.3)" d="M0 9C-16-1-7-14 0-5C7-14 16-1 0 9Z" fill="var(--sub)" stroke="#101018" stroke-width="1.5"/></g><g transform="translate(70 0)"><g transform="scale(.55) translate(-258 0)"><path d="M258 0Q258 24 282 24Q258 24 258 48Q258 24 234 24Q258 24 258 0Z" fill="#fff"/></g></g><g transform="translate(78 0)"><g transform="scale(.55) translate(-276 0)"><path d="M276 53Q276 64 287 64Q276 64 276 75Q276 64 265 64Q276 64 276 53Z" fill="#fff"/></g></g></svg>"##,
 ];
 
 fn make(d: &Document, parent: &web_sys::Element, tag: &str, class: &str) -> Result<HtmlElement, JsValue> {
@@ -41,26 +39,22 @@ pub fn gift_line(d: &Document, parent: &web_sys::Element, p: &Value, class: &str
 }
 
 pub fn build(d: &Document, parent: &web_sys::Element, p: &Value, design: usize) -> Result<(), JsValue> {
-    let design = design.clamp(2, 8);
-    let f = &FRAMES[design - 2];
-    let (w, h) = f.size;
-    let pct = |v: f64, of: f64| format!("{:.3}%", v / of * 100.0);
+    // desain 2-7; desain lama nomor 8 jatuh ke nomor 7
+    let design = design.clamp(2, 7);
     let card = make(d, parent, "div", &format!("card d{design}"))?;
-    let bg = make(d, &card, "img", "bg")?;
-    bg.set_attribute("src", &format!("/alert{design}.{}", if design == 2 { "svg" } else { "png" }))?;
-    // ukuran dipesan dulu agar teks bisa langsung diukur
-    bg.style().set_property("aspect-ratio", &format!("{w}/{h}"))?;
+    card.set_inner_html(&format!("{BASE}{}", DECO[design - 2]));
     if !s(p, "avatar").is_empty() {
-        let a = make(d, &card, "img", "av")?;
-        a.set_attribute("referrerpolicy", "no-referrer")?;
-        a.set_attribute("onerror", "this.remove()")?;
-        a.set_attribute("src", s(p, "avatar"))?;
-        for (k, v) in [("left", pct(f.face.0, w)), ("top", pct(f.face.1, h)), ("width", pct(f.face.2, w))] { a.style().set_property(k, &v)?; }
+        if let Some(face) = card.query_selector(".pf")? {
+            let a = make(d, &face, "img", "")?;
+            a.set_attribute("referrerpolicy", "no-referrer")?;
+            a.set_attribute("onerror", "this.remove()")?;
+            a.set_attribute("src", s(p, "avatar"))?;
+        }
     }
     let tx = make(d, &card, "div", "tx")?;
-    for (k, v) in [("left", pct(f.text.0, w)), ("top", pct(f.text.1, h)), ("width", pct(f.text.2, w)), ("height", pct(f.text.3, h))] { tx.style().set_property(k, &v)?; }
     make(d, &tx, "div", "ln nm")?.set_text_content(Some(s(p, "user")));
-    if !s(p, "alert").is_empty() { make(d, &tx, "div", if p["alert"].as_str().is_some_and(|a| a.chars().count() > 26) { "ln al long" } else { "ln al" })?.set_text_content(Some(s(p, "alert"))); }
+    let line = if s(p, "alert").is_empty() { "Sent a Gift" } else { s(p, "alert") };
+    make(d, &tx, "div", if line.chars().count() > 26 { "ln al long" } else { "ln al" })?.set_text_content(Some(line));
     gift_line(d, &tx, p, "ln gl")?;
     fit(&tx);
     // ukur ulang setelah huruf dan gambar selesai dimuat

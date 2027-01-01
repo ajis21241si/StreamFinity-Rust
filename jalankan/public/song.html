@@ -1,20 +1,22 @@
 <!doctype html><meta charset="utf-8"><title>Song Request</title>
 <style>:root{color-scheme:dark}body{margin:0;font:14px system-ui,sans-serif;background:#000;color:#fff}section,details{background:#0b111c;border:1px solid #1d2a42;border-radius:14px;padding:16px;margin-bottom:12px}button,input,textarea{font:inherit;color:#fff;background:#111b2e;border:1px solid #1d2a42;border-radius:8px;padding:8px 12px}button{cursor:pointer}h3{margin:0 0 10px}small{color:#9aa8c0}summary{cursor:pointer;font-weight:700}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.grow{flex:1;min-width:160px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}.grid input[type=number]{width:80px}textarea{width:100%;box-sizing:border-box}</style>
-<section><h3>🎵 Song Request</h3><label><input type="checkbox" id="on"> Aktif: penonton ketik <b>!sr judul lagu</b> di komentar</label></section>
+<section><h3>🎵 Song Request</h3><label><input type="checkbox" id="on"> Aktif: penonton ketik <b>!play judul lagu</b> di komentar</label></section>
 <section><h3>Sedang diputar</h3><div id="now"></div>
 <div class="row"><button data-a="play">▶ Play</button><button data-a="pause">⏸ Pause</button><button data-a="skip">⏭ Skip</button><label>Volume <input id="vol" type="range" max="100"></label></div>
 <div class="row"><input id="q" class="grow" placeholder="Judul atau link YouTube"><button id="add">Tambah lagu</button></div><small id="msg"></small></section>
 <section><h3>Antrean</h3><div id="pending"></div><div id="queue"></div><div class="row"><button data-a="shuffle">🔀 Acak</button><button data-a="clear">Kosongkan</button><button id="copy">Salin link overlay stream</button></div></section>
+<section><h3>Tampilan overlay</h3><div class="row"><label>Warna <select id="color"><option value="blue">Biru</option><option value="orange">Oranye</option><option value="purple">Ungu</option><option value="cyan">Cyan</option><option value="pink">Pink</option><option value="gray">Abu-abu</option></select></label></div><iframe title="Contoh overlay" src="/song-overlay?demo=1" style="width:100%;max-width:640px;height:430px;border:0"></iframe></section>
 <details><summary>Pengaturan lanjutan</summary>
 <p>Yang boleh request:</p><div id="who" class="grid"></div>
 <div class="grid"><label>Level love minimal<br><input id="level" type="number" min="1"></label><label>Maks antrean<br><input id="maxQueue" type="number" min="0"></label><label>Maks per orang<br><input id="maxUser" type="number" min="0"></label><label>Jeda (detik)<br><input id="cooldown" type="number" min="0"></label><label>Maks durasi (menit)<br><input id="maxMinutes" type="number" min="0"></label></div><small>0 = tanpa batas</small>
+<p>Yang boleh !skip (host selalu bisa):</p><div id="skipWho" class="grid"></div>
 <div class="row"><label><input type="checkbox" id="approve"> Harus disetujui</label><label><input type="checkbox" id="duplicate"> Boleh lagu dobel</label></div>
 <p>Perintah<br><input id="cmd" style="width:100%;box-sizing:border-box"></p><p>Username VIP<br><textarea id="vip"></textarea></p><p>Blacklist (kata, channel, atau nama penonton)<br><textarea id="block"></textarea></p>
 <button id="save">Simpan</button></details>
 <script>
 const $ = (x) => document.getElementById(x), nums = ["level","maxQueue","maxUser","cooldown","maxMinutes"], texts = ["cmd","vip","block"], checks = ["approve","duplicate"];
 const roles = {everyone:"Everyone",follower:"Followers",love:"Level love orange",subscriber:"Subscribers",member:"Members",vip:"VIP",moderator:"Moderator",broadcaster:"Broadcaster"};
-for (const [k, t] of Object.entries(roles)) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.value = k; l.append(i, " " + t); $("who").append(l); }
+for (const [k, t] of Object.entries(roles)) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.value = k; l.append(i, " " + t); $("who").append(l); const c = l.cloneNode(true); $("skipWho").append(c); }
 const post = async (b) => { const r = await fetch("/api/song", {method:"POST", body:JSON.stringify(b)}); $("msg").textContent = r.ok ? "" : await r.text(); draw(); return r.ok; };
 let loaded = false, last = "";
 function rows(id, list, buttons) {
@@ -23,7 +25,7 @@ function rows(id, list, buttons) {
 }
 async function draw() {
   const s = await (await fetch("/api/song")).json(), c = s.cfg;
-  if (!loaded) { loaded = true; ["on", ...checks].forEach((k) => $(k).checked = c[k]); [...nums, ...texts].forEach((k) => $(k).value = c[k]); document.querySelectorAll("#who input").forEach((i) => i.checked = c.who.includes(i.value)); $("vol").value = s.volume; }
+  if (!loaded) { loaded = true; ["on", ...checks].forEach((k) => $(k).checked = c[k]); [...nums, ...texts].forEach((k) => $(k).value = c[k]); for (const g of ["who","skipWho"]) document.querySelectorAll(`#${g} input`).forEach((i) => i.checked = (c[g] || []).includes(i.value)); $("color").value = c.color || "blue"; $("vol").value = s.volume; }
   const text = JSON.stringify([s.now, s.paused, s.queue, s.pending]);
   if (text === last) return; last = text;
   $("now").textContent = s.now ? `${s.paused ? "⏸ " : ""}${s.now.title} — request ${s.now.by}` : "Belum ada lagu";
@@ -34,9 +36,10 @@ document.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => post({act
 $("add").onclick = async () => { if (await post({action:"add", q:$("q").value})) $("q").value = ""; };
 $("q").onkeydown = (e) => { if (e.key === "Enter") $("add").click(); };
 $("vol").onchange = () => post({action:"volume", volume:+$("vol").value});
+$("color").onchange = () => post({action:"config", cfg:{color:$("color").value}});
 $("on").onchange = () => post({action:"config", cfg:{on:$("on").checked}});
-$("copy").onclick = () => navigator.clipboard.writeText(location.origin + "/song-overlay?mute=1").then(() => $("copy").textContent = "Tersalin");
-$("save").onclick = async () => { const cfg = {who:[...document.querySelectorAll("#who input:checked")].map((i) => i.value)};
+$("copy").onclick = () => navigator.clipboard.writeText(location.origin + "/song-overlay").then(() => $("copy").textContent = "Tersalin");
+$("save").onclick = async () => { const pick = (g) => [...document.querySelectorAll(`#${g} input:checked`)].map((i) => i.value); const cfg = {who:pick("who"), skipWho:pick("skipWho")};
   checks.forEach((k) => cfg[k] = $(k).checked); nums.forEach((k) => cfg[k] = Math.max(0, +$(k).value || 0)); texts.forEach((k) => cfg[k] = $(k).value.trim());
   if (await post({action:"config", cfg})) { $("save").textContent = "Tersimpan"; } };
 draw(); setInterval(draw, 2000);

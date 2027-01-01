@@ -9,7 +9,7 @@ static LAST: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 fn defaults() -> Value {
-    json!({"cfg":{"on":true,"cmd":"!sr,!song,!request","who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":""},
+    json!({"cfg":{"on":true,"cmd":"!play","color":"blue","skipWho":["moderator"],"who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":""},
         "queue":[],"pending":[],"history":[],"now":null,"paused":false,"volume":60,"notice":null})
 }
 fn list<'a>(s: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
@@ -96,6 +96,7 @@ impl App {
                 for (k, v) in old { if k == "cfg" { crate::merge(&mut s["cfg"], &v) } else { s[k.as_str()] = v } }
             }
         }
+        if s["cfg"]["cmd"] == "!sr,!song,!request" { s["cfg"]["cmd"] = "!play".into() } // bawaan lama
         let before = s.to_string();
         let out = f(&mut s);
         let after = s.to_string();
@@ -121,7 +122,7 @@ impl App {
         let role = |r: &str| m["roles"].as_array().is_some_and(|l| l.iter().any(|x| x == r));
         let boss = role("broadcaster") || role("moderator");
         match cmd.as_str() {
-            "!skip" if boss => return self.song(next),
+            "!skip" if role("broadcaster") || roles::allowed(&m, &cfg["skipWho"], &cfg["level"], &cfg["vip"]) => return self.song(next),
             "!queue" | "!currentsong" => return self.song(|s| {
                 let item = if cmd == "!queue" { s["queue"][0].clone() } else { s["now"].clone() };
                 let title = if cmd == "!queue" { format!("Antrean: {} lagu", list(s, "queue").len()) } else { "Sedang diputar".into() };
