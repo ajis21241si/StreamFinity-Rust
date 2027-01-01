@@ -17,10 +17,10 @@ mod block;
 mod roles;
 mod songrequest;
 /// bingkai alert dan hurufnya, ikut di dalam exe
-const ASSETS: [(&str, &[u8]); 13] = [
+const ASSETS: [(&str, &[u8]); 15] = [
     ("alert2.png", include_bytes!("../../jalankan/public/alert2.png")), ("alert3.png", include_bytes!("../../jalankan/public/alert3.png")),
     ("alert4.png", include_bytes!("../../jalankan/public/alert4.png")), ("alert5.png", include_bytes!("../../jalankan/public/alert5.png")),
-    ("alert6.png", include_bytes!("../../jalankan/public/alert6.png")), ("alert7.png", include_bytes!("../../jalankan/public/alert7.png")), ("font-fredoka7.woff2", include_bytes!("../../jalankan/public/font-fredoka7.woff2")),
+    ("alert6.png", include_bytes!("../../jalankan/public/alert6.png")), ("alert7.png", include_bytes!("../../jalankan/public/alert7.png")), ("alert8.png", include_bytes!("../../jalankan/public/alert8.png")), ("alert9.png", include_bytes!("../../jalankan/public/alert9.png")), ("font-fredoka7.woff2", include_bytes!("../../jalankan/public/font-fredoka7.woff2")),
     ("font-fredoka6.woff2", include_bytes!("../../jalankan/public/font-fredoka6.woff2")), ("font-exo.woff2", include_bytes!("../../jalankan/public/font-exo.woff2")),
     ("font-saira.woff2", include_bytes!("../../jalankan/public/font-saira.woff2")), ("font-serif.woff2", include_bytes!("../../jalankan/public/font-serif.woff2")),
     ("font-nunito8.woff2", include_bytes!("../../jalankan/public/font-nunito8.woff2")), ("font-nunito6.woff2", include_bytes!("../../jalankan/public/font-nunito6.woff2")),

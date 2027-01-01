@@ -1,11 +1,12 @@
 <!doctype html><meta charset="utf-8"><title>Song Request</title>
-<style>:root{color-scheme:dark}body{margin:0;font:14px system-ui,sans-serif;background:#000;color:#fff}section,details{background:#0b111c;border:1px solid #1d2a42;border-radius:14px;padding:16px;margin-bottom:12px}button,input,textarea{font:inherit;color:#fff;background:#111b2e;border:1px solid #1d2a42;border-radius:8px;padding:8px 12px}button{cursor:pointer}h3{margin:0 0 10px}small{color:#9aa8c0}summary{cursor:pointer;font-weight:700}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.grow{flex:1;min-width:160px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}.grid input[type=number]{width:80px}textarea{width:100%;box-sizing:border-box}</style>
+<style>:root{color-scheme:dark}body{margin:0;font:14px system-ui,sans-serif;background:#000;color:#fff}section,details{background:#0b111c;border:1px solid #1d2a42;border-radius:14px;padding:16px;margin-bottom:12px}button,input,textarea{font:inherit;color:#fff;background:#111b2e;border:1px solid #1d2a42;border-radius:8px;padding:8px 12px}button{cursor:pointer}h3{margin:0 0 10px}small{color:#9aa8c0}summary{cursor:pointer;font-weight:700}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.grow{flex:1;min-width:160px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0}.grid input[type=number]{width:80px}textarea{width:100%;box-sizing:border-box}.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.head h3{margin:0}.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:12px}.tpls button{padding:10px;background:#111b2e;border:2px solid #1d2a42;border-radius:12px;text-align:left}.tpls button[aria-pressed=true]{border-color:var(--c);background:#16233c}.mini{display:flex;align-items:center}.mini i{position:relative;z-index:1;flex:none;width:52px;height:52px;border:3px solid var(--c);border-radius:13px;background:#e9ebf0;color:#b9bdc9;display:flex;align-items:center;justify-content:center;font:28px system-ui}.mini span{flex:1;min-width:0;margin-left:-14px;padding:3px 14px 3px 22px;border:1.5px solid var(--c);border-radius:8px 30px 30px 8px;background:linear-gradient(100deg,color-mix(in srgb,var(--c) 24%,#14141ccc),#232328cc 55%);font-size:11px;line-height:1.45;white-space:nowrap;overflow:hidden}.mini b{display:block;font-size:13px}.mini em{display:block;font-style:normal;color:#c9ccd6}.tpls small{display:block;margin-top:6px}</style>
 <section><h3>🎵 Song Request</h3><label><input type="checkbox" id="on"> Aktif: penonton ketik <b>!play judul lagu</b> di komentar</label></section>
 <section><h3>Sedang diputar</h3><div id="now"></div>
 <div class="row"><button data-a="play">▶ Play</button><button data-a="pause">⏸ Pause</button><button data-a="skip">⏭ Skip</button><label>Volume <input id="vol" type="range" max="100"></label></div>
 <div class="row"><input id="q" class="grow" placeholder="Judul atau link YouTube"><button id="add">Tambah lagu</button></div><small id="msg"></small></section>
-<section><h3>Antrean</h3><div id="pending"></div><div id="queue"></div><div class="row"><button data-a="shuffle">🔀 Acak</button><button data-a="clear">Kosongkan</button><button id="copy">Salin link overlay stream</button></div></section>
-<section><h3>Tampilan overlay</h3><div class="row"><label>Warna <select id="color"><option value="blue">Biru</option><option value="orange">Oranye</option><option value="purple">Ungu</option><option value="cyan">Cyan</option><option value="pink">Pink</option><option value="gray">Abu-abu</option></select></label></div><iframe title="Contoh overlay" src="/song-overlay?demo=1" style="width:100%;max-width:640px;height:430px;border:0"></iframe></section>
+<section><h3>Antrean</h3><div id="pending"></div><div id="queue"></div><div class="row"><button data-a="shuffle">🔀 Acak</button><button data-a="clear">Kosongkan</button></div></section>
+<section><div class="head"><h3>Tampilan overlay</h3><button id="copy">Salin link overlay</button></div>
+<small>Klik template yang mau dipakai.</small><div class="tpls" role="group" aria-label="Template overlay"></div></section>
 <details><summary>Pengaturan lanjutan</summary>
 <p>Yang boleh request:</p><div id="who" class="grid"></div>
 <div class="grid"><label>Level love minimal<br><input id="level" type="number" min="1"></label><label>Maks antrean<br><input id="maxQueue" type="number" min="0"></label><label>Maks per orang<br><input id="maxUser" type="number" min="0"></label><label>Jeda (detik)<br><input id="cooldown" type="number" min="0"></label><label>Maks durasi (menit)<br><input id="maxMinutes" type="number" min="0"></label></div><small>0 = tanpa batas</small>
@@ -19,13 +20,14 @@ const roles = {everyone:"Everyone",follower:"Followers",love:"Level love orange"
 for (const [k, t] of Object.entries(roles)) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.value = k; l.append(i, " " + t); $("who").append(l); const c = l.cloneNode(true); $("skipWho").append(c); }
 const post = async (b) => { const r = await fetch("/api/song", {method:"POST", body:JSON.stringify(b)}); $("msg").textContent = r.ok ? "" : await r.text(); draw(); return r.ok; };
 let loaded = false, last = "";
+const paint = (color) => document.querySelectorAll(".tpls button").forEach((b) => b.setAttribute("aria-pressed", b.value === color));
 function rows(id, list, buttons) {
   $(id).replaceChildren(...list.map((x) => { const d = document.createElement("div"), t = document.createElement("span"); d.className = "row"; t.className = "grow"; t.textContent = `${x.title} — ${x.by}`; d.append(t);
     for (const [a, label] of buttons) { const b = document.createElement("button"); b.textContent = label; b.onclick = () => post({action:a, id:x.id}); d.append(b); } return d; }));
 }
 async function draw() {
   const s = await (await fetch("/api/song")).json(), c = s.cfg;
-  if (!loaded) { loaded = true; ["on", ...checks].forEach((k) => $(k).checked = c[k]); [...nums, ...texts].forEach((k) => $(k).value = c[k]); for (const g of ["who","skipWho"]) document.querySelectorAll(`#${g} input`).forEach((i) => i.checked = (c[g] || []).includes(i.value)); $("color").value = c.color || "blue"; $("vol").value = s.volume; }
+  if (!loaded) { loaded = true; ["on", ...checks].forEach((k) => $(k).checked = c[k]); [...nums, ...texts].forEach((k) => $(k).value = c[k]); for (const g of ["who","skipWho"]) document.querySelectorAll(`#${g} input`).forEach((i) => i.checked = (c[g] || []).includes(i.value)); paint(c.color || "blue"); $("vol").value = s.volume; }
   const text = JSON.stringify([s.now, s.paused, s.queue, s.pending]);
   if (text === last) return; last = text;
   $("now").textContent = s.now ? `${s.paused ? "⏸ " : ""}${s.now.title} — request ${s.now.by}` : "Belum ada lagu";
@@ -36,7 +38,12 @@ document.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => post({act
 $("add").onclick = async () => { if (await post({action:"add", q:$("q").value})) $("q").value = ""; };
 $("q").onkeydown = (e) => { if (e.key === "Enter") $("add").click(); };
 $("vol").onchange = () => post({action:"volume", volume:+$("vol").value});
-$("color").onchange = () => post({action:"config", cfg:{color:$("color").value}});
+for (const [value, name, hex] of [["blue","Biru","#0a9bff"],["orange","Oranye","#ff9d00"],["purple","Ungu","#9b35ff"],["cyan","Cyan","#10dcf5"],["pink","Pink","#ff2e8e"],["gray","Abu-abu","#b9bcc6"]]) {
+  const b = document.createElement("button"); b.value = value; b.style.setProperty("--c", hex);
+  b.innerHTML = '<div class="mini"><i>♫</i><span><b>Artis - Judul Lagu</b><em>3:32 - Channel</em><em>nickname_penonton</em></span></div><small></small>';
+  b.querySelector("small").textContent = name;
+  b.onclick = () => { paint(value); post({action:"config", cfg:{color:value}}); }; document.querySelector(".tpls").append(b);
+}
 $("on").onchange = () => post({action:"config", cfg:{on:$("on").checked}});
 $("copy").onclick = () => navigator.clipboard.writeText(location.origin + "/song-overlay").then(() => $("copy").textContent = "Tersalin");
 $("save").onclick = async () => { const pick = (g) => [...document.querySelectorAll(`#${g} input:checked`)].map((i) => i.value); const cfg = {who:pick("who"), skipWho:pick("skipWho")};

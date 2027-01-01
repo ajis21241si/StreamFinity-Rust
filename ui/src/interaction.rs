@@ -11,7 +11,7 @@ const HTML: &str = r##"<h3 id="i-title"></h3><div class="body">
 <div><label>Play Video</label><div><input type="file" id="f-video" accept="video/*"><small id="n-video"></small><button id="x-video">✕</button></div></div>
 <div><label>Play Audio</label><div><select id="i-src"><option value="sfx">Audio yang disediakan</option><option value="own">Audio sendiri</option></select><div id="i-sfx" class="sfx"></div><div id="i-own"><input type="file" id="f-audio" accept="audio/*"><small id="n-audio"></small><button id="x-audio">✕</button></div></div></div>
 <div><label>Show Alert (contoh: THANKS {nickname})</label><input id="i-alert"></div>
-<div><label>Desain Show Alert</label><select id="i-design"><option value="1">1. Sederhana (teks saja)</option><option value="2">2. Biru</option><option value="3">3. Emas mahkota</option><option value="4">4. Ungu bintang</option><option value="5">5. Cyan hati</option><option value="6">6. Pink hati</option><option value="7">7. Hitam perak</option></select><img id="i-prev" alt="" style="width:260px;height:auto;display:block;margin-top:8px"></div>
+<div><label>Desain Show Alert</label><select id="i-design"><option value="1">1. Sederhana (teks saja)</option><option value="2">2. Biru</option><option value="3">3. Emas mahkota</option><option value="4">4. Ungu bintang</option><option value="5">5. Cyan hati</option><option value="6">6. Pink hati</option><option value="7">7. Hitam perak</option><option value="8">8. Hijau bintang</option><option value="9">9. Merah hati</option></select><img id="i-prev" alt="" style="width:260px;height:auto;display:block;margin-top:8px"></div>
 <label><input type="checkbox" id="i-showgift"> Tampilkan nama gift yang dikirim</label>
 <div><label>Warna nama (desain 1)</label><input type="color" id="i-color"></div>
 <div><label>Read Teks / TTS (contoh: {nickname} hadir)</label><input id="i-tts"></div>
@@ -100,7 +100,7 @@ fn show_voice() {
 fn show_design() {
     let n: u32 = val("i-design").parse().unwrap_or(1);
     id("i-prev").set_hidden(n < 2);
-    if n > 1 { let _ = id("i-prev").set_attribute("src", &format!("/alert{}.png", n.min(7))); }
+    if n > 1 { let _ = id("i-prev").set_attribute("src", &format!("/alert{}.png", n.min(9))); }
 }
 fn show_src() {
     id("i-sfx").set_hidden(val("i-src") != "sfx");

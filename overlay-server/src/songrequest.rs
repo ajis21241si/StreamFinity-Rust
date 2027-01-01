@@ -107,10 +107,11 @@ impl App {
     pub fn song_state(&self) -> Value {
         self.song(|s| s.clone())
     }
-    fn song_request(&self, q: &str, by: &str, platform: &str, manual: bool) -> Result<(), String> {
+    fn song_request(&self, q: &str, by: &str, platform: &str, avatar: &Value, manual: bool) -> Result<(), String> {
         let mut item = lookup(q)?; // jaringan di luar kunci
         item["by"] = by.into();
         item["platform"] = platform.into();
+        item["avatar"] = avatar.clone();
         self.song(|s| add(s, item, manual))
     }
     fn song_chat(self: &Arc<Self>, m: Value) {
@@ -136,14 +137,14 @@ impl App {
         let (by, platform) = (m["name"].as_str().unwrap_or("Penonton").to_string(), m["platform"].as_str().unwrap_or("").to_string());
         let wait = cfg["cooldown"].as_u64().unwrap_or(0);
         if !boss && LAST.lock().unwrap().get_or_insert_with(Default::default).get(&format!("{platform}:{by}")).is_some_and(|t| t.elapsed().as_secs() < wait) { return }
-        match self.song_request(rest.trim(), &by, &platform, false) {
+        match self.song_request(rest.trim(), &by, &platform, &m["avatar"], false) {
             Ok(()) => { LAST.lock().unwrap().get_or_insert_with(Default::default).insert(format!("{platform}:{by}"), Instant::now()); }
             Err(e) => { self.log(&format!("Request {by}: {e}")); self.song(|s| notice(s, &e, &json!({"by":by}))) }
         }
     }
     pub fn song_action(&self, v: &Value) -> Result<(), String> {
         let action = v["action"].as_str().unwrap_or("");
-        if action == "add" { return self.song_request(v["q"].as_str().unwrap_or("").trim(), "Streamer", "app", true) }
+        if action == "add" { return self.song_request(v["q"].as_str().unwrap_or("").trim(), "Streamer", "app", &Value::Null, true) }
         let id = &v["id"];
         self.song(|s| {
             let take = |s: &mut Value, k: &str| { let l = list(s, k); l.iter().position(|x| &x["id"] == id).map(|i| l.remove(i)) };
