@@ -11,7 +11,9 @@ const HTML: &str = r##"<h3 id="i-title"></h3><div class="body">
 <div><label>Play Video</label><div><input type="file" id="f-video" accept="video/*"><small id="n-video"></small><button id="x-video">✕</button></div></div>
 <div><label>Play Audio</label><div><select id="i-src"><option value="sfx">Audio yang disediakan</option><option value="own">Audio sendiri</option></select><div id="i-sfx" class="sfx"></div><div id="i-own"><input type="file" id="f-audio" accept="audio/*"><small id="n-audio"></small><button id="x-audio">✕</button></div></div></div>
 <div><label>Show Alert (contoh: THANKS {nickname})</label><input id="i-alert"></div>
-<div><label>Warna nama</label><input type="color" id="i-color"></div>
+<div><label>Desain Show Alert</label><select id="i-design"><option value="1">1. Sederhana (teks saja)</option><option value="2">2. Kapsul abu-abu</option><option value="3">3. Kucing biru</option><option value="4">4. Kelinci pink</option><option value="5">5. Mahkota biru</option><option value="6">6. Kristal ungu</option><option value="7">7. Hitam kuning</option><option value="8">8. Emas kerajaan</option></select><img id="i-prev" alt="" style="width:260px;height:auto;display:block;margin-top:8px"></div>
+<label><input type="checkbox" id="i-showgift"> Tampilkan nama gift yang dikirim</label>
+<div><label>Warna nama (desain 1)</label><input type="color" id="i-color"></div>
 <div><label>Read Teks / TTS (contoh: {nickname} hadir)</label><input id="i-tts"></div>
 <div><div><label>Suara AI</label><select id="i-voice"><option value="gemini">Gemini AI (pakai API key)</option><option value="piper">Suara offline (Piper) - tanpa API key</option><option value="gtranslate">Google Translate (perempuan)</option></select></div>
 <button id="i-dl" class="white">⬇ Unduh suara offline (sekitar 90 MB, sekali saja)</button>
@@ -95,6 +97,11 @@ fn show_voice() {
     id("i-gem").set_hidden(val("i-voice") != "gemini");
     id("i-dl").set_hidden(val("i-voice") != "piper" || data()["PIPER"] == true);
 }
+fn show_design() {
+    let n: u32 = val("i-design").parse().unwrap_or(1);
+    id("i-prev").set_hidden(n < 2);
+    if n > 1 { let _ = id("i-prev").set_attribute("src", &format!("/alert{n}.{}", if n == 2 { "svg" } else { "png" })); }
+}
 fn show_src() {
     id("i-sfx").set_hidden(val("i-src") != "sfx");
     id("i-own").set_hidden(val("i-src") != "own");
@@ -163,6 +170,10 @@ pub fn open(key: Option<&str>) {
     put("i-voice", if matches!(voice[0], "gemini" | "gtranslate") { voice[0] } else { "piper" });
     for (i, x, def) in [(1, "i-gender", "pria"), (2, "i-mood", "ceria"), (3, "i-speed", "1")] { put(x, voice.get(i).copied().unwrap_or(def)) }
     set(&id("i-combo"), "checked", d["combo"] == true);
+    set(&id("i-showgift"), "checked", d["showGift"] != false);
+    put("i-design", &or("design", "1"));
+    show_design();
+    on("i-design", "change", |_| show_design());
     set(&id("i-keyaudio"), "checked", d["keyAudio"] == true);
     let audio = s(&d, "audio").to_string();
     let is_sfx = audio.starts_with("sfx-");
@@ -273,6 +284,8 @@ pub fn open(key: Option<&str>) {
         d["voice"] = voice_value().into();
         for (k, x) in [("volume", "i-vol"), ("duration", "i-dur"), ("screen", "i-screen")] { d[k] = num(x) }
         d["combo"] = checked("i-combo").into();
+        d["showGift"] = checked("i-showgift").into();
+        d["design"] = val("i-design").parse::<u64>().unwrap_or(1).into();
         d["keyAudio"] = checked("i-keyaudio").into();
         drop(s_);
         let mut c = data()["C"].clone();

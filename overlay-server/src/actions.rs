@@ -84,7 +84,8 @@ impl App {
         let has = |k: &str| !matches!(&it[k], Value::Null | Value::Bool(false)) && it[k] != "";
         let keys = !text(&it["keys"]["text"]).is_empty();
         let early = keys && has("keyAudio") && has("audio");
-        let play = has("image") || has("video") || (has("audio") && !early) || has("alert") || has("tts");
+        let design = it["design"].as_u64().unwrap_or(1);
+        let play = has("image") || has("video") || (has("audio") && !early) || has("alert") || has("tts") || design > 1;
         let screen = it["screen"].as_i64().or_else(|| it["screen"].as_str()?.parse().ok()).filter(|x| *x != 0).unwrap_or(1);
         let mut offline = false;
         if play {
@@ -98,6 +99,8 @@ impl App {
                 Some(v)
             }).into();
             p["user"] = ev["nickname"].clone();
+            p["avatar"] = ev["avatar"].clone();
+            if ev["gift"] == true { p["gift"] = json!({"name":ev["giftname"],"icon":ev["gifticon"],"count":ev["repeatcount"],"nth":ev["nth"],"of":ev["of"]}) }
             let max = c["queue"][screen.to_string()].as_i64().filter(|x| *x != 0).unwrap_or(10);
             let mut h = self.hub.lock().unwrap();
             offline = !h.screens.iter().any(|s| s.1 == screen);
@@ -121,7 +124,9 @@ impl App {
             let Some(it) = c["interactions"].as_array().and_then(|l| l.iter().find(|x| x["id"] == id)).cloned() else { self.log("GAGAL: interaksi yang dipilih di aktivitas sudah dihapus. Edit aktivitas, pilih ulang."); continue };
             let times = if it["combo"] == true { count.min(200) } else { once as u64 };
             for n in 0..times {
-                let (app, id, ev, name) = (self.clone(), id.clone(), ev.clone(), text(&it["name"]));
+                let (app, id, mut ev, name) = (self.clone(), id.clone(), ev.clone(), text(&it["name"]));
+                ev["nth"] = (n + 1).into();
+                ev["of"] = times.into();
                 thread::spawn(move || match app.run(&id, &ev) { Ok(m) => if n == 0 { app.log(&format!("{name}: {m}")) }, Err(e) => app.log(&format!("GAGAL {name}: {e}")) });
             }
         }

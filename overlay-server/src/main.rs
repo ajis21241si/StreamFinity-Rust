@@ -13,6 +13,17 @@ mod subtitle;
 mod gemini;
 mod obs;
 mod soundboard;
+mod block;
+/// bingkai alert dan hurufnya, ikut di dalam exe
+const ASSETS: [(&str, &[u8]); 14] = [
+    ("alert2.svg", include_bytes!("../../jalankan/public/alert2.svg")), ("alert3.png", include_bytes!("../../jalankan/public/alert3.png")),
+    ("alert4.png", include_bytes!("../../jalankan/public/alert4.png")), ("alert5.png", include_bytes!("../../jalankan/public/alert5.png")),
+    ("alert6.png", include_bytes!("../../jalankan/public/alert6.png")), ("alert7.png", include_bytes!("../../jalankan/public/alert7.png")),
+    ("alert8.png", include_bytes!("../../jalankan/public/alert8.png")), ("font-fredoka7.woff2", include_bytes!("../../jalankan/public/font-fredoka7.woff2")),
+    ("font-fredoka6.woff2", include_bytes!("../../jalankan/public/font-fredoka6.woff2")), ("font-exo.woff2", include_bytes!("../../jalankan/public/font-exo.woff2")),
+    ("font-saira.woff2", include_bytes!("../../jalankan/public/font-saira.woff2")), ("font-serif.woff2", include_bytes!("../../jalankan/public/font-serif.woff2")),
+    ("font-nunito8.woff2", include_bytes!("../../jalankan/public/font-nunito8.woff2")), ("font-nunito6.woff2", include_bytes!("../../jalankan/public/font-nunito6.woff2")),
+];
 use gifthist::{History, YtGift};
 use serde_json::{json, Map, Value};
 use std::{collections::{HashSet, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, sync::{mpsc, Arc, Mutex}, thread, time::Duration};
@@ -30,6 +41,19 @@ struct App { hub: Mutex<Hub>, gifts: History, root: PathBuf, data: PathBuf, keys
 
 fn ev(name: &str, v: &Value) -> String { format!("event: {name}\ndata: {v}\n\n") }
 fn chat_msg(m: &Value) -> String { format!("id: {}\nevent: chat\ndata: {m}\n\n", m["seq"]) }
+/// Teks yang dibacakan untuk satu komentar; None = tidak dibaca
+fn speech(m: &Value, style: &Map<String, Value>) -> Option<Value> {
+    if style.get("ttsOn") != Some(&Value::Bool(true)) || m["kind"] != "chat" || m["history"] == true { return None }
+    let list = style.get("ttsBlock").and_then(Value::as_str).unwrap_or("");
+    // emote dan stiker tidak dibaca
+    let text = match m["parts"].as_array() { Some(p) => p.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "), None => m["text"].as_str().unwrap_or("").into() };
+    let text = block::filter(&text, list);
+    if !text.chars().any(char::is_alphanumeric) { return None }
+    let name = block::filter(&trigger::speakable(m["name"].as_str().unwrap_or("")), list);
+    let text = if style.get("ttsName") != Some(&Value::Bool(false)) && !name.is_empty() { format!("{name}, {text}") } else { text };
+    let voice = style.get("ttsVoice").and_then(Value::as_str).unwrap_or("gtranslate");
+    Some(json!({"text": text, "voice": voice}))
+}
 fn merge(to: &mut Value, from: &Value) {
     if !to.is_object() { *to = json!({}) }
     if let (Some(t), Some(f)) = (to.as_object_mut(), from.as_object()) { t.extend(f.clone()) }
@@ -70,6 +94,7 @@ impl App {
             h.log.push_back(v.clone());
             if h.log.len() > 400 { h.log.pop_front(); }
             h.all(chat_msg(&v));
+            if let Some(say) = speech(&v, &h.style) { h.to_screen(0, &json!({"say": say})) }
                         let parse = |text: &str, label: &str| {
                 let (name, count, total, combo) = youtube::parse_gift(text, label);
                 let i = youtube::Catalog::load(self).info(&name);
@@ -90,7 +115,7 @@ fn mime(p: &Path) -> &'static str {
     match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
         "wasm" => "application/wasm", "html" => "text/html; charset=utf-8", "js" => "text/javascript; charset=utf-8", "mp3" => "audio/mpeg", "wav" => "audio/wav",
         "ogg" => "audio/ogg", "mp4" => "video/mp4", "webm" => "video/webm", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif", "webp" => "image/webp", _ => "application/octet-stream",
+        "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "woff2" => "font/woff2", _ => "application/octet-stream",
     }
 }
 fn reply(c: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
@@ -168,7 +193,8 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     let page = match path {
         "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"),
         "/soundboard.js" | "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
-        "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]), _ => None,
+        "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]),
+        _ => ASSETS.iter().map(|a| a.0).find(|n| path.strip_prefix('/') == Some(*n)),
     };
     if let Some(p) = page {
         // beri tahu di layar, jangan kosong diam-diam
@@ -235,6 +261,9 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     if path == "/tts" {
         let param = |k: &str| query.split('&').find_map(|q| q.strip_prefix(k)).map(|v| decode(&v.replace('+', " "))).unwrap_or_default();
         let text: String = param("q=").chars().take(300).collect();
+        let list = app.hub.lock().unwrap().style.get("ttsBlock").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let text = block::filter(&text, &list);
+        if text.trim().is_empty() { return reply(&mut c, 400, "text/plain", b"Semua kata diblokir") }
         return match app.speak(&text, &param("v=")) { Ok((d, k)) => reply(&mut c, 200, k, &d), Err(e) => reply(&mut c, 400, "text/plain", e.as_bytes()) };
     }
     if path == "/soundboard-events" { return stream(&mut c, soundboard::subscribe()) }
@@ -335,7 +364,8 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
             app.save_config(&new)?;
         }
         "/api/test" => {
-            let who = json!({"nickname":"Tester","username":"tester","giftname":"Rose","coins":1,"repeatcount":1});
+            let rose = app.gift_list().into_iter().find(|g| g["name"] == "Rose").unwrap_or_default();
+            let who = json!({"nickname":"Tester","username":"tester","giftname":"Rose","coins":1,"repeatcount":1,"gift":true,"gifticon":rose["icon"]});
             return match app.run(&v["id"], &who) { Ok(m) => reply(&mut c, 200, "application/json", json!({"msg":m}).to_string().as_bytes()), Err(e) => reply(&mut c, 400, "text/plain", e.as_bytes()) };
         }
         "/api/testact" => {
@@ -417,7 +447,7 @@ fn main() -> std::io::Result<()> {
         ("index.html", include_bytes!("../../jalankan/public/index.html")), ("chat.html", include_bytes!("../../jalankan/public/chat.html")),
         ("ui-stats.js", include_bytes!("../../jalankan/public/ui-stats.js")), ("ui-stats_bg.wasm", include_bytes!("../../jalankan/public/ui-stats_bg.wasm")),
     ];
-    for (name, body) in pages { if let Err(e) = fs::write(public.join(name), body) { eprintln!("Gagal memperbarui {name}: {e}") } }
+    for (name, body) in pages.into_iter().chain(ASSETS) { if let Err(e) = fs::write(public.join(name), body) { eprintln!("Gagal memperbarui {name}: {e}") } }
     obs::write(&data);
     let mut style = json!({"showViewers":true,"showLikes":true,"showTotal":true,"showFans":true,"weight":400,"ytMode":"live","bg":0.7,"size":15,"member":true,"follow":true,"share":true});
     if let Some(c) = fs::read(data.join("config.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) { merge(&mut style, &c["chatStyle"]) }
@@ -432,7 +462,7 @@ fn main() -> std::io::Result<()> {
     println!("Overlay: http://localhost:3777/overlay?screen=1  Chat: http://localhost:3777/chat");
     if std::env::var_os("SF_DEMO").is_some() {
         let a = app.clone();
-        thread::spawn(move || loop { thread::sleep(Duration::from_secs(1)); a.emit("chat", json!({"platform":"tt","name":"Tester","text":"halo"})) });
+        thread::spawn(move || loop { thread::sleep(Duration::from_secs(1)); a.emit("chat", json!({"platform":"tt","kind":"chat","name":"Tester","text":"halo"})) });
     }
     if let Ok(v6) = TcpListener::bind("[::1]:3777") {
         let app = app.clone();
@@ -443,4 +473,20 @@ fn main() -> std::io::Result<()> {
     { thread::spawn(serve); gui::run(data_dir) }
     #[cfg(not(windows))]
     { serve(); Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn komentar_dibacakan() {
+        let mut style = json!({"ttsOn": true, "ttsBlock": "kasar", "ttsVoice": "piper"}).as_object().cloned().unwrap();
+        let m = json!({"kind":"chat","name":"Budi","text":"halo kasar semua"});
+        assert_eq!(speech(&m, &style), Some(json!({"text":"Budi, halo semua","voice":"piper"})));
+        assert_eq!(speech(&json!({"kind":"chat","name":"Budi","text":"kasar"}), &style), None);
+        assert_eq!(speech(&json!({"kind":"member","name":"Budi","text":"bergabung"}), &style), None);
+        assert_eq!(speech(&json!({"kind":"chat","name":"Budi","text":"lama","history":true}), &style), None);
+        style.insert("ttsOn".into(), false.into());
+        assert_eq!(speech(&m, &style), None);
+    }
 }

@@ -4,6 +4,8 @@ use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
 use web_sys::{Document, Element, EventSource, HtmlElement, MessageEvent};
 mod overlay;
+mod card;
+mod say;
 mod chat;
 mod home;
 mod list;

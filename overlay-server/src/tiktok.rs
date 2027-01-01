@@ -168,7 +168,7 @@ impl App {
                     *t = total % every;
                     if total >= every {
                         self.log(&format!("{nick} tap-tap ({k} like)"));
-                        self.act(a, json!({"nickname":nick,"username":user,"giftname":"","coins":0,"repeatcount":k}), 1, true);
+                        self.act(a, json!({"nickname":nick,"username":user,"giftname":"","coins":0,"repeatcount":k,"avatar":base["avatar"]}), 1, true);
                     }
                 }
             }
@@ -185,10 +185,10 @@ impl App {
                 let add = (y - st.combos.get(&key).copied().unwrap_or(0)).max(0);
                 if end { st.combos.remove(&key); } else { st.combos.insert(key, y); }
                 let same: Vec<Value> = self.gift_list().iter().filter(|w| s(&w["name"]) == gname).map(|w| w["id"].clone()).collect();
-                let who = json!({"nickname":nick,"username":user,"giftname":gname,"coins":coin * y,"repeatcount":y});
+                let image = first(&[&g["image"]["urlList"][0], &g["icon"]["urlList"][0]]);
+                let who = json!({"nickname":nick,"username":user,"giftname":gname,"coins":coin * y,"repeatcount":y,"avatar":base["avatar"],"gifticon":image});
                 if end {
                     let mut r = base.clone();
-                    let image = first(&[&g["image"]["urlList"][0], &g["icon"]["urlList"][0]]);
                     r["text"] = format!("mengirim {gname} x{y} ({} koin)", coin * y).into();
                     r["image"] = image.into();
                     r["user"] = user.clone().into();
@@ -199,11 +199,11 @@ impl App {
                 self.event_with(json!({"type":"gift","giftId":gid,"coins":coin,"same":same,"follower":follower,"subscriber":subscriber}), who, add as u64, once);
             }
             _ => {
-                self.emit("chat", base);
+                self.emit("chat", base.clone());
                 if kind == "follow" {
                     if num(&m["followCount"]) > 0 { self.emit("stats", json!({"platform":"tt","followers":num(&m["followCount"])})) }
                     self.log(&format!("{nick} follow"));
-                    self.event_with(json!({"type":"follow","follower":true,"subscriber":subscriber}), json!({"nickname":nick,"username":user}), 1, true);
+                    self.event_with(json!({"type":"follow","follower":true,"subscriber":subscriber}), json!({"nickname":nick,"username":user,"avatar":base["avatar"]}), 1, true);
                 }
             }
         }

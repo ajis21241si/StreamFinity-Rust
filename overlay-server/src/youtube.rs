@@ -183,7 +183,7 @@ impl App {
         let user = s("name").trim_start_matches('@').to_string();
         self.log(&format!("[YouTube] {user} kirim {name} x{count}{}", if jewels > 0 { format!(" ({jewels} jewel/gift)") } else { " (harga jewel belum diisi)".into() }));
         let sub = self.config()["ytSubsChat"] == true;
-        self.event_with(json!({"type":"ytgift","name":name,"jewels":jewels,"subscriber":sub,"follower":false}), json!({"nickname":user,"username":user,"giftname":name,"coins":jewels * count,"repeatcount":count}), count.max(0) as u64, !combo || prev.is_none());
+        self.event_with(json!({"type":"ytgift","name":name,"jewels":jewels,"subscriber":sub,"follower":false}), json!({"nickname":user,"username":user,"giftname":name,"coins":jewels * count,"repeatcount":count,"avatar":s("avatar"),"gifticon":saved["icon"]}), count.max(0) as u64, !combo || prev.is_none());
     }
     fn yt_likes(self: &Arc<Self>, added: i64, taps: &mut HashMap<String, i64>) {
         for a in self.config()["activities"].as_array().into_iter().flatten() {

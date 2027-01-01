@@ -229,6 +229,7 @@ impl State {
                 let classes = doc().body().unwrap().class_list();
                 let _ = classes.toggle_with_force("stripe", if self.app { v["appStripe"] != false } else { v["ovStripe"] == true });
                 let _ = classes.toggle_with_force("stroke", !self.app && v["ovStroke"] == true);
+                id("speak").set_text_content(Some(if v["ttsOn"] == true { "\u{1f50a}" } else { "\u{1f507}" }));
                 self.show = v;
                 self.draw();
                 self.rebuild()
@@ -337,6 +338,7 @@ pub fn start() -> Result<(), JsValue> {
     });
     stats_open(get(&get(&win(), "localStorage"), "statsOpen").as_string().as_deref() == Some("1"));
     click("stbtn", |_| stats_open(id("stats").hidden()));
+    click("speak", |_| { let on = C.with_borrow(|c| c.show["ttsOn"] == true); post("/api/chat/style", &json!({"ttsOn": !on})) });
     for (b, action) in [("lock", "lock"), ("min", "minimize"), ("close", "close")] { click(b, move |_| post("/api/window", &json!({"action": action}))) }
     Ok(())
 }

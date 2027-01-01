@@ -1,6 +1,6 @@
 [Setup]
 AppName=StreamFinity
-AppVersion=1.4.0
+AppVersion=1.5.0
 AppId=StreamFinity
 ; dipasang per pengguna: tidak perlu admin, dan folder aplikasi bisa ditulisi
 DefaultDirName={localappdata}\Programs\StreamFinity

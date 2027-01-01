@@ -87,6 +87,7 @@ pub fn start() -> Result<(), JsValue> {
             let fail = func(|_| toast("fail", "Audio diblokir: klik sekali di jendela aplikasi"));
             call(&call(&a, "play", &[]), "catch", &[fail.into()]);
         }
+        if m["say"].is_object() { crate::say::push(&m["say"]) }
         if m["state"].is_object() {
             let state = m["state"].clone();
             DATA.with_borrow_mut(|d| d["S"] = state);

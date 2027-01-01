@@ -105,11 +105,14 @@ fn show(p: Value) -> Result<(), JsValue> {
         media.push(sound(v.unchecked_into(), &p));
     }
     if has(&p, "audio") { media.extend(audio(&src("audio")).map(|m| sound(m, &p))) }
-    if has(&p, "alert") {
+    let design = num(&p["design"]).unwrap_or(1.0) as usize;
+    if design > 1 { crate::card::build(&d, &el, &p, design)? }
+    else if has(&p, "alert") {
         let user = add("div")?;
         user.set_text_content(Some(s(&p, "user")));
         user.style().set_property("color", if has(&p, "color") { s(&p, "color") } else { "#1d6bff" })?;
         add("div")?.set_text_content(Some(s(&p, "alert")));
+        crate::card::gift_line(&d, &el, &p, "gl")?;
     }
     let id = S.with_borrow_mut(|st| { st.id += 1; st.id });
     let ms = (num(&p["duration"]).filter(|x| *x != 0.0).unwrap_or(5.0) * 1000.0) as i32;
@@ -126,7 +129,7 @@ fn show(p: Value) -> Result<(), JsValue> {
     Ok(())
 }
 fn push(p: Value) {
-    if !has(&p, "image") && !has(&p, "video") && !has(&p, "alert") { // hanya suara: langsung
+    if !has(&p, "image") && !has(&p, "video") && !has(&p, "alert") && num(&p["design"]).unwrap_or(1.0) < 2.0 { // hanya suara: langsung
         if has(&p, "audio") { audio(&format!("/media/{}", s(&p, "audio"))).map(|m| sound(m, &p)); }
         if has(&p, "tts") { S.with_borrow_mut(|st| st.speech.push_back((p, None))); talk() }
         return;
@@ -134,9 +137,9 @@ fn push(p: Value) {
     let prio = p["prio"] == true;
     let cut = S.with_borrow_mut(|st| {
         let list = if prio { &mut st.gifts } else { &mut st.others };
-        if list.contains(&p) { return None } // sudah antre, tidak didobel
+        // gift yang sama persis (kirim 4 sekaligus) tetap ditampilkan satu per satu
         list.push_back(p);
-        if list.len() > 100 { list.pop_front(); }
+        if list.len() > 500 { list.pop_front(); }
         st.current.as_ref().filter(|c| prio && c.p["prio"] != true).map(|c| c.id)
     });
     // disela gift; yang disela diulang penuh setelah gift
