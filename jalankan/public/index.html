@@ -27,6 +27,8 @@ input[type=file]{max-width:100%}
 #log{max-height:140px;overflow:auto;color:var(--mute)}
 [hidden]{display:none!important}
 #cn{display:none}.content.con>#cn{display:block}.content.con>section:not(#cn){display:none}#cn .conns{grid-template-columns:1fr;max-width:560px}
+#perm,#songs{display:none}.content.xperm>#perm,.content.xsongs>#songs{display:block}.content.xperm>section:not(#perm),.content.xsongs>section:not(#songs){display:none}#songs iframe{width:100%;height:75vh;border:0}
+#foot{position:fixed;left:0;right:0;bottom:0;padding:8px;text-align:center;background:var(--card);border-top:1px solid var(--line);z-index:5}body{padding-bottom:56px}
 .layout{display:flex;gap:16px;align-items:flex-start}.menu{display:flex;flex-direction:column;gap:10px;width:210px;flex:none;position:sticky;top:16px}.menu button{padding:14px;font-size:15px;font-weight:800;text-align:left}.content{flex:1;min-width:0}@media(max-width:700px){.menu{width:130px}.menu button{padding:10px;font-size:13px}}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.card h3{margin:0 0 2px;font-size:17px}.card>small{display:block;margin-bottom:10px}
@@ -34,7 +36,7 @@ input[type=file]{max-width:100%}
 .copy{display:flex;gap:8px;margin-top:12px}.copy input{flex:1;min-width:0}
 </style>
 <header class="head"><img src="/icon.png" alt=""><i></i><b>StreamFinity <small style="font-size:12px;border:1px solid var(--blue);border-radius:6px;padding:2px 8px;vertical-align:middle">BETA</small></b><button id="subtest" style="margin-left:auto;margin-right:8px">Tes Subtitle</button><button id="chatbtn" class="on" disabled>💬 Stream Chat</button></header>
-<div class="layout"><nav class="menu"><button id="m-con" class="on">🔌 Connection</button><button id="m-int">⚡ Fitur Interaksi</button><button id="m-chat">💬 Fitur Stream Chat</button><button id="m-sub">🎙️ Live Subtitle</button></nav>
+<div class="layout"><nav class="menu"><button id="m-con" class="on">🔌 Connection</button><button id="m-int">⚡ Fitur Interaksi</button><button id="m-chat">💬 Fitur Stream Chat</button><button id="m-sub">🎙️ Live Subtitle</button><button id="m-perm">🛡️ Izin Komentar</button><button id="m-songs">🎵 Song Request</button></nav>
 <div class="content con">
 <section id="cn">
 <div class="conns">
@@ -69,7 +71,7 @@ input[type=file]{max-width:100%}
 <div class="card"><h3>Overlay chat (OBS)</h3><small>Pilih gaya komentar di overlay. Boleh salah satu, keduanya, atau tidak sama sekali.</small>
 <label><input type="checkbox" id="ovStroke"> Teks dengan garis tepi (stroke)</label>
 <label><input type="checkbox" id="ovStripe"> Warna latar selang-seling</label>
-<div class="copy"><input id="link" readonly aria-label="Link overlay chat"><button id="copy">Salin</button></div></div>
+<div class="copy"><input id="link" readonly aria-label="Link overlay chat"><button id="copy">Salin</button></div><p><small>Agar OBS boleh dibuka lebih dulu: di Browser Source centang “Local file” lalu pilih Chat.html.</small></p><button class="obsdir">Buka folder file OBS</button></div>
 <div class="card"><h3>Overlay statistik (OBS)</h3><small>Angka yang ditampilkan di overlay.</small>
 <label><input type="checkbox" id="showViewers" checked> Penonton</label>
 <label><input type="checkbox" id="showLikes" checked> Like</label>
@@ -78,19 +80,37 @@ input[type=file]{max-width:100%}
 <div class="copy"><input id="link2" readonly aria-label="Link overlay statistik"><button id="copy2">Salin</button></div></div>
 </div></section>
 <section id="sub" hidden></section>
+<section id="perm"><div class="card"><h3>Komentar siapa yang dibacakan</h3><small>Berlaku saat “Bacakan setiap komentar” aktif. Cukup memenuhi salah satu yang dicentang. Izin Song Request diatur di menu Song Request.</small>
+<div id="pwho"></div><label>Level love minimal <input id="plevel" type="number" min="1" value="1"></label>
+<label style="display:block">Username VIP (pisahkan dengan koma)<textarea id="pvip" rows="3" style="width:100%"></textarea></label>
+<small>TikTok: follower, level love, subscriber, moderator, host. YouTube: member, moderator, pemilik channel. Instagram: hanya Everyone dan VIP. VIP adalah daftar buatanmu sendiri.</small></div></section>
+<section id="songs"><iframe title="Song Request" data-src="/song"></iframe></section>
 </div></div>
+<footer id="foot">© Copyright by ussaprime</footer>
 <dialog id="dlg"></dialog><dialog id="kd"></dialog><div id="toast" popover="manual" role="status"></div>
 <script type="module">import init from "/ui-stats.js"; init();</script>
 <script type="module" src="/subtitle-editor.js"></script>
 <script type="module" src="/soundboard.js"></script>
 <script>
-const content = document.querySelector(".content"), mcon = document.getElementById("m-con");
-document.querySelector(".menu").addEventListener("click", (e) => {
-  const button = e.target.closest("button");
-  if (!button) return;
-  const con = button === mcon;
-  content.classList.toggle("con", con); mcon.className = con ? "on" : "";
-  if (con) for (const b of button.parentNode.children) if (b !== mcon) b.className = "";
-});
-document.addEventListener("click", (e) => { if (e.target.id === "subtest") { content.classList.remove("con"); mcon.className = ""; } }, true);
+const content = document.querySelector(".content"), menu = document.querySelector(".menu");
+function view(id) {
+  content.classList.toggle("con", id === "m-con");
+  for (const x of ["perm", "songs"]) content.classList.toggle("x" + x, id === "m-" + x);
+  if (["m-con", "m-perm", "m-songs"].includes(id)) for (const b of menu.children) b.className = b.id === id ? "on" : "";
+  else for (const x of ["m-con", "m-perm", "m-songs"]) document.getElementById(x).className = "";
+  const frame = document.querySelector("#songs iframe");
+  if (id === "m-songs" && !frame.src) frame.src = frame.dataset.src;
+}
+menu.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) view(b.id); });
+document.addEventListener("click", (e) => {
+  if (e.target.id === "subtest") view("m-sub");
+  if (e.target.classList.contains("obsdir")) fetch("/api/obs/open", {method:"POST"});
+}, true);
+const roles = {everyone:"Everyone",follower:"Followers",love:"Level love orange",subscriber:"Subscribers",member:"Members",vip:"VIP",moderator:"Moderator",broadcaster:"Broadcaster"};
+const pwho = document.getElementById("pwho"), plevel = document.getElementById("plevel"), pvip = document.getElementById("pvip");
+for (const [k, t] of Object.entries(roles)) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.value = k; i.checked = k === "everyone"; l.append(i, " " + t); pwho.append(l); }
+fetch("/api/data").then((r) => r.json()).then((d) => { const s = d.config.chatStyle || {};
+  if (s.ttsWho) for (const i of pwho.querySelectorAll("input")) i.checked = s.ttsWho.includes(i.value);
+  plevel.value = s.ttsLevel || 1; pvip.value = s.ttsVip || ""; });
+document.getElementById("perm").addEventListener("change", () => fetch("/api/chat/style", {method:"POST", body:JSON.stringify({ttsWho:[...pwho.querySelectorAll("input:checked")].map((i) => i.value), ttsLevel:+plevel.value || 1, ttsVip:pvip.value})}));
 </script>

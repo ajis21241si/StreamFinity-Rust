@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><title>Song Request</title>
+<style>:root{color-scheme:dark}body{margin:0;font:14px system-ui,sans-serif;background:#000;color:#fff}section{background:#0b111c;border:1px solid #1d2a42;border-radius:12px;padding:12px;margin-bottom:10px}button,input,textarea{font:inherit;color:#fff;background:#111b2e;border:1px solid #1d2a42;border-radius:8px;padding:6px 10px;margin:2px}textarea,.wide{width:95%}h3{margin:0 0 8px}small{color:#9aa8c0}label{display:inline-block;margin:4px 8px 4px 0}</style>
+<section><h3>Sedang diputar</h3><div id="now"></div>
+<button data-a="prev">⏮</button><button data-a="play">▶ Play</button><button data-a="pause">⏸ Pause</button><button data-a="stop">⏹ Stop</button><button data-a="skip">⏭ Skip</button><button data-a="shuffle">🔀 Acak</button><button data-a="clear">Kosongkan</button>
+<label>Volume <input id="vol" type="range" max="100"></label><div><input id="q" placeholder="Judul atau link YouTube"><button id="add">Tambah lagu</button> <small id="msg"></small></div></section>
+<section><h3>Menunggu persetujuan</h3><div id="pending"></div></section>
+<section><h3>Antrean</h3><div id="queue"></div></section>
+<section><h3>Riwayat</h3><div id="history"></div></section>
+<section id="cfg"><h3>Pengaturan</h3><label><input type="checkbox" id="on"> Aktifkan request dari chat</label><label><input type="checkbox" id="approve"> Harus disetujui</label><label><input type="checkbox" id="duplicate"> Boleh lagu dobel</label>
+<div>Yang boleh request:<div id="who"></div></div>
+<label>Level love minimal <input id="level" type="number" min="1"></label><label>Maks antrean <input id="maxQueue" type="number" min="0"></label><label>Maks per orang <input id="maxUser" type="number" min="0"></label><label>Jeda per orang (detik) <input id="cooldown" type="number" min="0"></label><label>Maks durasi (menit) <input id="maxMinutes" type="number" min="0"></label><div><small>0 = tanpa batas</small></div>
+<div>Perintah <input id="cmd" class="wide"></div><div>Username VIP<textarea id="vip"></textarea></div><div>Blacklist (kata, judul, channel, ID video, atau nama penonton)<textarea id="block"></textarea></div>
+<div>YouTube Data API key (untuk cari lewat judul) <input id="key" type="password" class="wide"></div><button id="save">Simpan</button></section>
+<section><h3>Overlay dan audio</h3><small>OBS: Browser Source → centang “Local file” → pilih Song-Request.html, lalu centang “Control audio via OBS”. TikTok Live Studio: pakai link http://localhost:3777/song-overlay. Pasang satu saja agar suara tidak dobel. Lagu yang diputar tetap tanggung jawab streamer; YouTube/TikTok bisa memberi klaim hak cipta.</small><br><button id="folder">Buka folder file OBS</button></section>
+<script>
+const $ = (x) => document.getElementById(x), nums = ["level","maxQueue","maxUser","cooldown","maxMinutes"], texts = ["cmd","vip","block","key"], checks = ["on","approve","duplicate"];
+const roles = {everyone:"Everyone",follower:"Followers",love:"Level love orange",subscriber:"Subscribers",member:"Members",vip:"VIP",moderator:"Moderator",broadcaster:"Broadcaster"};
+for (const [k, t] of Object.entries(roles)) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.value = k; l.append(i, " " + t); $("who").append(l); }
+const post = async (b, u = "/api/song") => { const r = await fetch(u, {method:"POST", body:JSON.stringify(b)}); $("msg").textContent = r.ok ? "" : await r.text(); if (u === "/api/song") draw(); return r.ok; };
+let loaded = false, last = "";
+function rows(id, list, buttons) {
+  $(id).replaceChildren(...list.map((x) => { const d = document.createElement("div"); d.textContent = `${x.title} — ${x.by} `;
+    for (const [a, t] of buttons) { const b = document.createElement("button"); b.textContent = t; b.onclick = () => post({action:a, id:x.id}); d.append(b); } return d; }));
+}
+async function draw() {
+  const s = await (await fetch("/api/song")).json(), c = s.cfg;
+  if (!loaded) { loaded = true; checks.forEach((k) => $(k).checked = c[k]); [...nums, ...texts].forEach((k) => $(k).value = c[k]); $("key").placeholder = s.hasKey ? "Sudah tersimpan" : ""; document.querySelectorAll("#who input").forEach((i) => i.checked = c.who.includes(i.value)); $("vol").value = s.volume; }
+  const text = JSON.stringify([s.now, s.paused, s.queue, s.pending, s.history]);
+  if (text === last) return; last = text;
+  $("now").textContent = s.now ? `${s.paused ? "⏸ " : ""}${s.now.title} — ${s.now.channel} (request: ${s.now.by})` : "Belum ada lagu";
+  rows("pending", s.pending, [["approve","Terima"],["reject","Tolak"]]);
+  rows("queue", s.queue, [["up","↑"],["down","↓"],["remove","Hapus"]]);
+  rows("history", s.history.slice(0, 10), []);
+}
+document.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => post({action:b.dataset.a}));
+$("add").onclick = async () => { if (await post({action:"add", q:$("q").value})) $("q").value = ""; };
+$("vol").onchange = () => post({action:"volume", volume:+$("vol").value});
+$("folder").onclick = () => post({}, "/api/obs/open");
+$("save").onclick = async () => { const cfg = {who:[...document.querySelectorAll("#who input:checked")].map((i) => i.value)};
+  checks.forEach((k) => cfg[k] = $(k).checked); nums.forEach((k) => cfg[k] = Math.max(0, +$(k).value || 0)); texts.forEach((k) => cfg[k] = $(k).value.trim());
+  if (await post({action:"config", cfg})) { $("key").value = ""; loaded = false; $("msg").textContent = "Tersimpan"; } };
+draw(); setInterval(draw, 2000);
+</script>
