@@ -27,7 +27,8 @@ const control = ([k, label, a, b, step]) => {
 };
 
 root.innerHTML = `<style>
-#sub .bar select{max-width:230px}#sub .card .bar select{flex:none}#sub .cols{display:grid;grid-template-columns:230px minmax(0,1fr) 300px;gap:12px;align-items:start}
+#sub .bar select{max-width:230px}#sub .card .bar select{flex:none}#sub .cols>:nth-child(2){grid-column:1/-1;order:-1}
+#sub .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
 @media(max-width:1000px){#sub .cols{grid-template-columns:minmax(0,1fr)}}
 #sub .card{padding:12px}#sub .tpl{display:grid;grid-template-columns:1fr 1fr;gap:6px}#sub .tpl button{height:52px;padding:2px;font-size:12px;line-height:1.2}
 #sub details{border-top:1px solid var(--line);padding:6px 0}#sub summary{cursor:pointer;font-weight:800}#sub .card label span{width:105px;flex:none}#sub output{width:38px;text-align:right;font-size:12px}
@@ -100,7 +101,7 @@ function templates() {
 }
 function fit() {
   const [w, h] = $("res").value.split("x").map(Number), zoom = +$("zoom").value;
-  const room = $("view").clientWidth || 500, k = Math.min(room / w, 520 / h) * zoom;
+  const room = $("view").clientWidth || 500, k = Math.min(room / w, 720 / h) * zoom;
   Object.assign(stageEl.style, { width: w + "px", height: h + "px", transform: `scale(${k})` });
   Object.assign($("fit").style, { width: w * k + "px", height: h * k + "px", margin: "0 auto" });
 }

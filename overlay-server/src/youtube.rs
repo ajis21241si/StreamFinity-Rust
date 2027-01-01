@@ -39,6 +39,11 @@ pub fn parse_item(item: &Value) -> Option<Value> {
     let msg = kn(&t["message"]);
     let mut o = json!({"platform":"yt","kind":"chat","name":or(or(kn(pick("authorName")), w8(&t["authorName"]["content"])), "Penonton".into()),"avatar":thumb(pick("authorPhoto")),"text":msg,"level":0});
     let money = kn(&t["purchaseAmountText"]);
+    let roles: Vec<&str> = t["authorBadges"].as_array().into_iter().flatten().filter_map(|b| {
+        let b = &b["liveChatAuthorBadgeRenderer"];
+        match b["icon"]["iconType"].as_str() { Some("OWNER") => Some("broadcaster"), Some("MODERATOR") => Some("moderator"), _ => (!b["customThumbnail"].is_null()).then_some("member") }
+    }).collect();
+    o["roles"] = json!(roles);
     match kind.as_str() {
         "liveChatTextMessageRenderer" => {}
         "liveChatPaidMessageRenderer" | "liveChatPaidStickerRenderer" => {

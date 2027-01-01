@@ -105,13 +105,14 @@ impl App {
             match api.get(&format!("live/{bid}/get_comment/?last_comment_ts={since}")) {
                 Ok(c) => {
                     if !live() { break }
+                    let old = since == 0; // komentar lama saat baru terhubung
                     let mut list: Vec<&Value> = ["system_comments", "comments"].iter().flat_map(|k| c[*k].as_array().into_iter().flatten()).collect();
                     list.sort_by_key(|m| m["created_at"].as_i64());
                     for m in list {
                         since = since.max(m["created_at"].as_i64().unwrap_or(0));
                         let text = m["text"].as_str().unwrap_or("");
                         if !text.is_empty() {
-                            self.emit("chat", json!({"platform":"ig","kind":"chat","id":id(&m["pk"]),"name":m["user"]["username"].as_str().unwrap_or("Penonton"),"avatar":m["user"]["profile_pic_url"].as_str().unwrap_or(""),"text":text,"level":0}));
+                            self.emit("chat", json!({"platform":"ig","kind":"chat","id":id(&m["pk"]),"name":m["user"]["username"].as_str().unwrap_or("Penonton"),"avatar":m["user"]["profile_pic_url"].as_str().unwrap_or(""),"text":text,"level":0,"history":old}));
                         }
                     }
                     if errors > 0 { self.ig_status("", true, false) }

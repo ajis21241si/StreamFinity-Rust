@@ -113,6 +113,14 @@ fn chat(kind: &str, m: &Value) -> Value {
     let name = first(&[&u["nickname"], &u["displayId"]]);
     let mut r = json!({"platform":"tt","kind":kind,"id":s(&m["common"]["msgId"]),"name":if name.is_empty() { "Penonton".into() } else { name },
         "avatar":s(&u["avatarThumb"]["urlList"][0]),"text":"","level":num(&u["fansClub"]["data"]["level"])});
+    let who = &m["userIdentity"];
+    let mut roles = vec![];
+    if who["isFollowerOfAnchor"] == true || num(&u["followInfo"]["followStatus"]) > 0 { roles.push("follower") }
+    if who["isSubscriberOfAnchor"] == true || u["isSubscribe"] == true { roles.push("subscriber") }
+    if who["isModeratorOfAnchor"] == true { roles.push("moderator") }
+    if who["isAnchor"] == true { roles.push("broadcaster") }
+    r["roles"] = json!(roles);
+    r["user"] = s(&u["displayId"]).into();
     let text = match kind { "member" => "bergabung", "follow" => "mulai mengikuti", "share" if format!("{}{}", m["common"]["displayText"]["key"], m["common"]["displayText"]["displayType"]).to_lowercase().contains("repost") => "memposting ulang LIVE", "share" => "membagikan LIVE", "sub" => "berlangganan (membership)", _ => "" };
     r["text"] = text.into();
     if kind == "chat" {

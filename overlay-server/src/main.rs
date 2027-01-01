@@ -14,6 +14,8 @@ mod gemini;
 mod obs;
 mod soundboard;
 mod block;
+mod roles;
+mod songrequest;
 /// bingkai alert dan hurufnya, ikut di dalam exe
 const ASSETS: [(&str, &[u8]); 14] = [
     ("alert2.svg", include_bytes!("../../jalankan/public/alert2.svg")), ("alert3.png", include_bytes!("../../jalankan/public/alert3.png")),
@@ -44,6 +46,8 @@ fn chat_msg(m: &Value) -> String { format!("id: {}\nevent: chat\ndata: {m}\n\n",
 /// Teks yang dibacakan untuk satu komentar; None = tidak dibaca
 fn speech(m: &Value, style: &Map<String, Value>) -> Option<Value> {
     if style.get("ttsOn") != Some(&Value::Bool(true)) || m["kind"] != "chat" || m["history"] == true { return None }
+    let get = |k: &str| style.get(k).unwrap_or(&Value::Null);
+    if !roles::allowed(m, get("ttsWho"), get("ttsLevel"), get("ttsVip")) { return None }
     let list = style.get("ttsBlock").and_then(Value::as_str).unwrap_or("");
     // emote dan stiker tidak dibaca
     let text = match m["parts"].as_array() { Some(p) => p.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "), None => m["text"].as_str().unwrap_or("").into() };
@@ -94,6 +98,7 @@ impl App {
             h.log.push_back(v.clone());
             if h.log.len() > 400 { h.log.pop_front(); }
             h.all(chat_msg(&v));
+            songrequest::on_chat(&v);
             if let Some(say) = speech(&v, &h.style) { h.to_screen(0, &json!({"say": say})) }
                         let parse = |text: &str, label: &str| {
                 let (name, count, total, combo) = youtube::parse_gift(text, label);
@@ -191,7 +196,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let public = app.root.join("public");
     let page = match path {
-        "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"),
+        "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"), "/song" => Some("song.html"), "/song-overlay" => Some("song-overlay.html"),
         "/soundboard.js" | "/subtitle.js" | "/subtitle-editor.js" | "/subtitle-mic.js" => Some(&path[1..]),
         "/roll.js" | "/ui-stats.js" | "/ui-stats_bg.wasm" | "/icon.png" | "/yt.png" | "/tt.png" | "/ig.png" => Some(&path[1..]),
         _ => ASSETS.iter().map(|a| a.0).find(|n| path.strip_prefix('/') == Some(*n)),
@@ -268,6 +273,7 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
     }
     if path == "/soundboard-events" { return stream(&mut c, soundboard::subscribe()) }
     if path == "/api/soundboard" && method == "GET" { return reply(&mut c, 200, "application/json", soundboard::load(&app.data).as_bytes()) }
+    if path == "/api/song" && method == "GET" { return reply(&mut c, 200, "application/json", app.song_state().to_string().as_bytes()) }
     if path == "/api/data" { return reply(&mut c, 200, "application/json", app.data_json().to_string().as_bytes()) }
     if method != "POST" { return reply(&mut c, 404, "text/plain", b"") }
     if origin.is_empty() { return reply(&mut c, 403, "text/plain", b"") }
@@ -292,6 +298,9 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         #[cfg(windows)]
         let _ = std::process::Command::new("explorer").arg(app.data.join("obs")).spawn();
         return reply(&mut c, 200, "application/json", b"{}");
+    }
+    if path == "/api/song" {
+        return match app.song_action(&v) { Ok(()) => reply(&mut c, 200, "application/json", b"{}"), Err(e) => reply(&mut c, 400, "text/plain; charset=utf-8", e.as_bytes()) };
     }
     match path {
         "/api/soundboard/export" => soundboard::export(&app.data)?,
@@ -440,7 +449,8 @@ fn main() -> std::io::Result<()> {
     for (name, bytes) in sounds {
         if !sfx.join(name).exists() { let _ = fs::write(sfx.join(name), bytes); }
     }
-    let pages: [(&str, &[u8]); 16] = [
+    let pages: [(&str, &[u8]); 18] = [
+        ("song.html", include_bytes!("../../jalankan/public/song.html")), ("song-overlay.html", include_bytes!("../../jalankan/public/song-overlay.html")),
         ("overlay.html", include_bytes!("../../jalankan/public/overlay.html")), ("stats.html", include_bytes!("../../jalankan/public/stats.html")), ("roll.js", include_bytes!("../../jalankan/public/roll.js")), ("icon.png", include_bytes!("../../jalankan/public/icon.png")), ("tt.png", include_bytes!("../../jalankan/public/tt.png")), ("yt.png", include_bytes!("../../jalankan/public/yt.png")), ("ig.png", include_bytes!("../../jalankan/public/ig.png")),
         ("subtitle.html", include_bytes!("../../jalankan/public/subtitle.html")), ("subtitle.js", include_bytes!("../../jalankan/public/subtitle.js")), ("soundboard.js", include_bytes!("../../jalankan/public/soundboard.js")),
         ("subtitle-editor.js", include_bytes!("../../jalankan/public/subtitle-editor.js")), ("subtitle-mic.js", include_bytes!("../../jalankan/public/subtitle-mic.js")),
@@ -456,8 +466,9 @@ fn main() -> std::io::Result<()> {
     soundboard::start(&data);
     #[cfg(windows)]
     let data_dir = data.clone();
-    let app = Arc::new(App { hub: Mutex::new(Hub { style, ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(()), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
+    let app = Arc::new(App { hub: Mutex::new(Hub { style, seq: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64), ..Default::default() }), gifts: History::open(data.clone()), root, data, keys: Mutex::new(()), tt: Default::default(), gen: Default::default(), yt: Default::default(), yt_gen: Default::default(), ig: Default::default(), ig_gen: Default::default(), rt: tokio::runtime::Runtime::new()?, mic: Default::default(), sub_log: Default::default() });
     let listener = TcpListener::bind("127.0.0.1:3777")?;
+    songrequest::start(app.clone());
     app.rt.spawn(app.clone().tt_gift_list(None));
     println!("Overlay: http://localhost:3777/overlay?screen=1  Chat: http://localhost:3777/chat");
     if std::env::var_os("SF_DEMO").is_some() {
