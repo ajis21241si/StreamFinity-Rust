@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8"><title>Song Request Overlay</title>
+<style>
+@font-face{font-family:Nunito;font-weight:800;src:url(/font-nunito8.woff2)}
+body{margin:0;background:transparent;color:#fff;font-family:Nunito,system-ui,sans-serif;font-weight:800}
+[hidden]{display:none!important}
+#list{width:min(100vw,640px);padding:6px;box-sizing:border-box;--c:#0a9bff}
+.song{container-type:inline-size;margin-bottom:10px}
+.in{position:relative;height:21cqw;display:flex;align-items:center}
+.cover{position:relative;z-index:1;flex:none;width:18cqw;height:18cqw;border:1.1cqw solid var(--c);border-radius:4.5cqw;background:#e9ebf0;box-shadow:0 0 2cqw var(--c);overflow:hidden}
+.cover:before{content:"♫";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10cqw;color:#b9bdc9}.cover img{position:relative;width:100%;height:100%;object-fit:cover}
+.body{position:absolute;left:12cqw;right:.5cqw;top:1.5cqw;bottom:1.5cqw;border:.5cqw solid var(--c);border-radius:3cqw 10cqw 10cqw 3cqw;box-shadow:0 0 1.6cqw var(--c);background:linear-gradient(100deg,color-mix(in srgb,var(--c) 24%,rgb(20 20 28/.66)),rgb(35 35 40/.66) 55%);padding:0 13cqw 0 9cqw;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+.body div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title{font-size:3.9cqw;line-height:1.35}.by{font-size:3cqw;color:#e2e4ea;line-height:1.35}.user{display:flex;align-items:center;gap:1cqw;font-size:3cqw;line-height:1.4}.user img{width:3.6cqw;height:3.6cqw;border-radius:50%;object-fit:cover;flex:none}
+.user i{width:3.6cqw;height:3.6cqw;border-radius:50%;background:#8d93a3;flex:none}
+.note{position:absolute;right:4cqw;top:3.5cqw;font-size:8cqw}
+#note{background:#000a;border-radius:12px;padding:8px 14px;margin:6px}
+#player{width:320px;height:200px}
+body.app{width:342px;background:#000}.app .info{padding:6px 10px;font-size:14px}
+</style>
+<div id="note" hidden></div><div id="player"></div><div id="list"></div><div class="info" id="info"></div>
+<script>
+const $ = (x) => document.getElementById(x), query = new URLSearchParams(location.search), app = query.has("app"), demo = query.has("demo");
+const colors = {blue:"#0a9bff", orange:"#ff9d00", purple:"#9b35ff", cyan:"#10dcf5", pink:"#ff2e8e", gray:"#b9bcc6"};
+let player, ready = false, current = null, seen = 0, first = true, drawn = "";
+const post = (b) => fetch("/api/song", {method:"POST", body:JSON.stringify(b)});
+const el = (cls, text) => { const d = document.createElement("div"); d.className = cls; if (text) d.textContent = text; return d; };
+// "Artis - Judul" / "menit - channel" / foto + nickname penonton
+function card(song) {
+  const box = el("song"), row = el("in"), cover = el("cover"), body = el("body"), img = document.createElement("img");
+  if (song.video !== "demo") { img.src = `https://i.ytimg.com/vi/${song.video}/mqdefault.jpg`; cover.append(img); }
+  const channel = (song.channel || "").replace(/ - Topic$/, ""), sec = song.seconds || 0;
+  const title = /\s[-–—]\s/.test(song.title) || !channel ? song.title : `${channel} - ${song.title}`;
+  const time = sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} - ` : "";
+  const user = el("user"), face = document.createElement("img"), name = document.createElement("span");
+  if (song.avatar) { face.referrerPolicy = "no-referrer"; face.alt = ""; face.onerror = () => face.replaceWith(document.createElement("i")); face.src = song.avatar; user.append(face); }
+  else user.append(document.createElement("i"));
+  name.textContent = song.by; user.append(name);
+  body.append(el("title", title), el("by", time + channel), user, el("note", "♫"));
+  row.append(cover, body); box.append(row); return box;
+}
+// contoh di halaman pengaturan: latar disamakan dengan kartunya (tanpa ini iframe jadi putih)
+if (demo) { document.documentElement.style.colorScheme = "dark"; document.body.style.background = "#0b111c"; }
+// app=1: pemutar suara di dalam aplikasi; tanpa itu: kartu untuk stream
+if (app) {
+  document.body.className = "app"; document.documentElement.style.colorScheme = "dark"; $("list").remove();
+  window.onYouTubeIframeAPIReady = () => { player = new YT.Player("player", {width:342, height:200, playerVars:{autoplay:1, rel:0}, events:{
+    onReady:() => ready = true,
+    onStateChange:(e) => { if (e.data === 0) post({action:"ended", id:current}); if (e.data === 1) post({action:"duration", id:current, seconds:Math.round(player.getDuration())}); },
+    onError:() => post({action:"ended", id:current})}}); };
+  const api = document.createElement("script"); api.src = "https://www.youtube.com/iframe_api"; document.head.append(api);
+} else $("player").remove();
+async function tick() {
+  try {
+    const s = await (await fetch("/api/song")).json();
+    if (demo) { s.now = {video:"demo", title:"Artis - Judul Lagu", channel:"Channel", seconds:212, by:"nickname_penonton"}; s.queue = []; s.notice = null; }
+    const n = s.now, note = s.notice;
+    if (note && note.id !== seen) { seen = note.id; if (!first) { $("note").textContent = [note.title, note.item?.title, note.item?.by].filter(Boolean).join(" • "); $("note").hidden = false; setTimeout(() => $("note").hidden = true, 5000); } }
+    first = false;
+    if (app) {
+      parent.postMessage({song: !!n || !$("note").hidden}, location.origin);
+      $("info").textContent = n ? `${n.title} • request ${n.by}` : "";
+      if (ready) {
+        if (!n) { if (current) player.stopVideo(); current = null; }
+        else {
+          if (n.id !== current) { current = n.id; player.loadVideoById(n.video); }
+          player.setVolume(s.volume);
+          const st = player.getPlayerState();
+          if (s.paused && st === 1) player.pauseVideo(); if (!s.paused && st === 2) player.playVideo();
+        }
+      }
+    } else {
+      const key = JSON.stringify([n, s.queue.slice(0, 2), s.cfg.color]);
+      if (key !== drawn) {
+        drawn = key;
+        $("list").style.setProperty("--c", colors[s.cfg.color] || colors.blue);
+        $("list").replaceChildren(...(n ? [card(n)] : []), ...s.queue.slice(0, 2).map(card));
+      }
+    }
+  } catch (e) {}
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
