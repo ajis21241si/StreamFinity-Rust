@@ -199,8 +199,11 @@ fn handle(app: &Arc<App>, mut c: TcpStream) -> std::io::Result<()> {
         }
     }
     let ok = ["localhost:3777", "127.0.0.1:3777"];
-    if !ok.contains(&host.as_str()) || (!origin.is_empty() && !ok.iter().any(|h| origin == format!("http://{h}"))) { return reply(&mut c, 403, "text/plain", b"") }
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+    // TikTok LIVE Studio menolak "localhost". localtest.me menunjuk ke komputer ini juga,
+    // tetapi lewat nama itu hanya overlay yang boleh dibaca: tanpa POST, dashboard, dan data pengaturan
+    let studio = host == "localtest.me:3777" && method == "GET" && !matches!(path, "/" | "/index.html" | "/song" | "/song.html" | "/api/data");
+    if !studio && (!ok.contains(&host.as_str()) || (!origin.is_empty() && !ok.iter().any(|h| origin == format!("http://{h}")))) { return reply(&mut c, 403, "text/plain", b"") }
     let public = app.root.join("public");
     let page = match path {
         "/" => Some("index.html"), "/overlay" => Some("overlay.html"), "/chat" | "/chat-overlay" => Some("chat.html"), "/live-stats" => Some("stats.html"), "/subtitle-overlay" => Some("subtitle.html"), "/song" => Some("song.html"), "/song-overlay" => Some("song-overlay.html"),
