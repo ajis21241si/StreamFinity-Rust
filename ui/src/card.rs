@@ -41,7 +41,7 @@ pub fn gift_line(d: &Document, parent: &web_sys::Element, p: &Value, class: &str
 pub fn build(d: &Document, parent: &web_sys::Element, p: &Value, design: usize) -> Result<(), JsValue> {
     // desain 2-9; 8 dan 9 = warna hijau dan merah
     let design = design.clamp(2, 9);
-    let card = make(d, parent, "div", &format!("card d{design}"))?;
+    let card = make(d, parent, "div", &format!("card d{design}{}", if s(p, "side") == "right" { " rt" } else { "" }))?;
     card.set_inner_html(&format!("{BASE}{}", DECO[if design > 7 { design - 6 } else { design - 2 }]));
     if !s(p, "avatar").is_empty() {
         if let Some(face) = card.query_selector(".pf")? {

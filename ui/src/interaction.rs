@@ -12,6 +12,7 @@ const HTML: &str = r##"<h3 id="i-title"></h3><div class="body">
 <div><label>Play Audio</label><div><select id="i-src"><option value="sfx">Audio yang disediakan</option><option value="own">Audio sendiri</option></select><div id="i-sfx" class="sfx"></div><div id="i-own"><input type="file" id="f-audio" accept="audio/*"><small id="n-audio"></small><button id="x-audio">✕</button></div></div></div>
 <div><label>Show Alert (contoh: THANKS {nickname})</label><input id="i-alert"></div>
 <div><label>Desain Show Alert</label><select id="i-design"><option value="1">1. Sederhana (teks saja)</option><option value="2">2. Biru</option><option value="3">3. Emas mahkota</option><option value="4">4. Ungu bintang</option><option value="5">5. Cyan hati</option><option value="6">6. Pink hati</option><option value="7">7. Hitam perak</option><option value="8">8. Hijau bintang</option><option value="9">9. Merah hati</option></select><img id="i-prev" alt="" style="width:260px;height:auto;display:block;margin-top:8px"></div>
+<div><label>Posisi foto profil (desain 2-9)</label><select id="i-side"><option value="left">Di kiri</option><option value="right">Di kanan</option></select></div>
 <label><input type="checkbox" id="i-showgift"> Tampilkan nama gift yang dikirim</label>
 <div><label>Warna nama (desain 1)</label><input type="color" id="i-color"></div>
 <div><label>Read Teks / TTS (contoh: {nickname} hadir)</label><input id="i-tts"></div>
@@ -172,6 +173,7 @@ pub fn open(key: Option<&str>) {
     set(&id("i-combo"), "checked", d["combo"] == true);
     set(&id("i-showgift"), "checked", d["showGift"] != false);
     put("i-design", &or("design", "1"));
+    put("i-side", &or("side", "left"));
     show_design();
     on("i-design", "change", |_| show_design());
     set(&id("i-keyaudio"), "checked", d["keyAudio"] == true);
@@ -285,6 +287,7 @@ pub fn open(key: Option<&str>) {
         for (k, x) in [("volume", "i-vol"), ("duration", "i-dur"), ("screen", "i-screen")] { d[k] = num(x) }
         d["combo"] = checked("i-combo").into();
         d["showGift"] = checked("i-showgift").into();
+        d["side"] = val("i-side").into();
         d["design"] = val("i-design").parse::<u64>().unwrap_or(1).into();
         d["keyAudio"] = checked("i-keyaudio").into();
         drop(s_);

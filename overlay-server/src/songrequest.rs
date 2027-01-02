@@ -5,11 +5,12 @@ use std::{collections::HashMap, fs, sync::{mpsc, Arc, Mutex, OnceLock}, thread, 
 
 static CHAT: OnceLock<mpsc::Sender<Value>> = OnceLock::new();
 static STATE: Mutex<Value> = Mutex::new(Value::Null);
+static POS: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (id lagu, detik berjalan); tidak ditulis ke file
 static LAST: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 fn defaults() -> Value {
-    json!({"cfg":{"on":true,"cmd":"!play","color":"blue","skipWho":["moderator"],"who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":""},
+    json!({"cfg":{"on":true,"cmd":"!play","color":"blue","side":"left","skipWho":["moderator"],"who":["everyone"],"level":1,"vip":"","maxQueue":0,"maxUser":0,"cooldown":0,"maxMinutes":0,"duplicate":false,"approve":false,"block":""},
         "queue":[],"pending":[],"history":[],"now":null,"paused":false,"volume":60,"notice":null})
 }
 fn list<'a>(s: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
@@ -105,7 +106,8 @@ impl App {
     }
     /// dikirim ke dashboard dan overlay; API key tidak ikut
     pub fn song_state(&self) -> Value {
-        self.song(|s| s.clone())
+        let (id, pos) = *POS.lock().unwrap();
+        self.song(|s| { let mut v = s.clone(); v["pos"] = if v["now"]["id"] == id { pos } else { 0 }.into(); v })
     }
     fn song_request(&self, q: &str, by: &str, platform: &str, avatar: &Value, manual: bool) -> Result<(), String> {
         let mut item = lookup(q)?; // jaringan di luar kunci
@@ -146,6 +148,7 @@ impl App {
         let action = v["action"].as_str().unwrap_or("");
         if action == "add" { return self.song_request(v["q"].as_str().unwrap_or("").trim(), "Streamer", "app", &Value::Null, true) }
         let id = &v["id"];
+        if action == "progress" { *POS.lock().unwrap() = (id.as_u64().unwrap_or(0), v["seconds"].as_u64().unwrap_or(0)); return Ok(()) }
         self.song(|s| {
             let take = |s: &mut Value, k: &str| { let l = list(s, k); l.iter().position(|x| &x["id"] == id).map(|i| l.remove(i)) };
             match action {

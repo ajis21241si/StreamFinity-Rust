@@ -112,7 +112,7 @@ impl App {
                         since = since.max(m["created_at"].as_i64().unwrap_or(0));
                         let text = m["text"].as_str().unwrap_or("");
                         if !text.is_empty() {
-                            self.emit("chat", json!({"platform":"ig","kind":"chat","id":id(&m["pk"]),"name":m["user"]["username"].as_str().unwrap_or("Penonton"),"avatar":m["user"]["profile_pic_url"].as_str().unwrap_or(""),"text":text,"level":0,"history":old}));
+                            self.emit("chat", json!({"platform":"ig","kind":"chat","id":id(&m["pk"]),"name":m["user"]["username"].as_str().unwrap_or("Penonton"),"avatar":m["user"]["profile_pic_url"].as_str().unwrap_or(""),"text":text,"level":0,"avatar":m["user"]["profile_pic_url"],"history":old}));
                         }
                     }
                     if errors > 0 { self.ig_status("", true, false) }

@@ -3,21 +3,23 @@
 @font-face{font-family:Nunito;font-weight:800;src:url(/font-nunito8.woff2)}
 body{margin:0;background:transparent;color:#fff;font-family:Nunito,system-ui,sans-serif;font-weight:800}
 [hidden]{display:none!important}
-#list{width:min(100vw,640px);padding:6px;box-sizing:border-box;--c:#0a9bff}
-.song{container-type:inline-size;margin-bottom:10px}
-.in{position:relative;height:21cqw;display:flex;align-items:center}
-.cover{position:relative;z-index:1;flex:none;width:18cqw;height:18cqw;border:1.1cqw solid var(--c);border-radius:4.5cqw;background:#e9ebf0;box-shadow:0 0 2cqw var(--c);overflow:hidden}
-.cover:before{content:"♫";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10cqw;color:#b9bdc9}.cover img{position:relative;width:100%;height:100%;object-fit:cover}
-.body{position:absolute;left:12cqw;right:.5cqw;top:1.5cqw;bottom:1.5cqw;border:.5cqw solid var(--c);border-radius:3cqw 10cqw 10cqw 3cqw;box-shadow:0 0 1.6cqw var(--c);background:linear-gradient(100deg,color-mix(in srgb,var(--c) 24%,rgb(20 20 28/.66)),rgb(35 35 40/.66) 55%);padding:0 13cqw 0 9cqw;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
-.body div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.title{font-size:3.9cqw;line-height:1.35}.by{font-size:3cqw;color:#e2e4ea;line-height:1.35}.user{display:flex;align-items:center;gap:1cqw;font-size:3cqw;line-height:1.4}.user img{width:3.6cqw;height:3.6cqw;border-radius:50%;object-fit:cover;flex:none}
-.user i{width:3.6cqw;height:3.6cqw;border-radius:50%;background:#8d93a3;flex:none}
-.note{position:absolute;right:4cqw;top:3.5cqw;font-size:8cqw}
-#note{background:#000a;border-radius:12px;padding:8px 14px;margin:6px}
+#list,#note{width:min(100vw,440px);padding:6px;box-sizing:border-box;--c:#0a9bff}
+.song{container-type:inline-size;margin-bottom:10px}.song.new{animation:up .6s ease-out}
+@keyframes up{from{transform:translateY(70px);opacity:0}}
+.in{position:relative;height:28cqw;display:flex;align-items:center}
+.cover{position:relative;z-index:1;flex:none;width:26cqw;height:26cqw;border:1.4cqw solid var(--c);border-radius:3.5cqw;box-sizing:border-box;background:#e9ebf0;box-shadow:0 0 2cqw var(--c);overflow:hidden}
+.cover:before{content:"♫";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13cqw;color:#b9bdc9}.cover img{position:relative;width:100%;height:100%;object-fit:cover}
+.body{position:absolute;left:18cqw;right:.5cqw;top:1.5cqw;bottom:1.5cqw;border:.6cqw solid var(--c);border-radius:3.5cqw;box-shadow:0 0 1.6cqw var(--c);background:linear-gradient(100deg,color-mix(in srgb,var(--c) 24%,rgb(20 20 28/.66)),rgb(35 35 40/.66) 55%);padding:0 3cqw 0 11cqw;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+.body div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.body .title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:4.3cqw;line-height:1.22}
+.tag,.by{font-size:3.3cqw;line-height:1.4;color:#e2e4ea}.tag{color:var(--c)}
+.user{display:flex;align-items:center;gap:1.5cqw;font-size:3.5cqw;line-height:1.6}.user img,.user i{width:5.4cqw;height:5.4cqw;border-radius:50%;object-fit:cover;flex:none}.user i{background:#8d93a3}
+.bar{position:absolute;left:11cqw;right:3cqw;bottom:.3cqw;height:.9cqw;background:#fff3;border-radius:1cqw}.bar b{display:block;height:100%;width:0;background:var(--c);border-radius:1cqw}
+.rt .in{flex-direction:row-reverse}.rt .body{left:.5cqw;right:18cqw;padding:0 11cqw 0 3cqw;text-align:right}.rt .user{justify-content:flex-end}.rt .bar{left:3cqw;right:11cqw}
 #player{width:320px;height:200px}
 body.app{width:342px;background:#000}.app .info{padding:6px 10px;font-size:14px}
 </style>
-<div id="note" hidden></div><div id="player"></div><div id="list"></div><div class="info" id="info"></div>
+<div id="player"></div><div id="list"></div><div id="note" hidden></div><div class="info" id="info"></div>
 <script>
 const $ = (x) => document.getElementById(x), query = new URLSearchParams(location.search), app = query.has("app"), demo = query.has("demo");
 const colors = {blue:"#0a9bff", orange:"#ff9d00", purple:"#9b35ff", cyan:"#10dcf5", pink:"#ff2e8e", gray:"#b9bcc6"};
@@ -25,19 +27,26 @@ let player, ready = false, current = null, seen = 0, first = true, drawn = "";
 const post = (b) => fetch("/api/song", {method:"POST", body:JSON.stringify(b)});
 const el = (cls, text) => { const d = document.createElement("div"); d.className = cls; if (text) d.textContent = text; return d; };
 // "Artis - Judul" / "menit - channel" / foto + nickname penonton
-function card(song) {
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+function card(song, label) {
   const box = el("song"), row = el("in"), cover = el("cover"), body = el("body"), img = document.createElement("img");
-  if (song.video !== "demo") { img.src = `https://i.ytimg.com/vi/${song.video}/mqdefault.jpg`; cover.append(img); }
-  const channel = (song.channel || "").replace(/ - Topic$/, ""), sec = song.seconds || 0;
-  const title = /\s[-–—]\s/.test(song.title) || !channel ? song.title : `${channel} - ${song.title}`;
-  const time = sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} - ` : "";
-  const user = el("user"), face = document.createElement("img"), name = document.createElement("span");
-  if (song.avatar) { face.referrerPolicy = "no-referrer"; face.alt = ""; face.onerror = () => face.replaceWith(document.createElement("i")); face.src = song.avatar; user.append(face); }
-  else user.append(document.createElement("i"));
+  if (song.video && song.video !== "demo") { img.src = `https://i.ytimg.com/vi/${song.video}/mqdefault.jpg`; cover.append(img); }
+  const channel = (song.channel || "").replace(/ - Topic$/, ""), title = !song.title || /\s[-–—]\s/.test(song.title) || !channel ? song.title || "" : `${channel} - ${song.title}`;
+  const user = el("user"), blank = () => document.createElement("i"), face = document.createElement("img"), name = document.createElement("span");
+  if (song.avatar) { face.referrerPolicy = "no-referrer"; face.alt = ""; face.onerror = () => face.replaceWith(blank()); face.src = song.avatar; user.append(face); } else user.append(blank());
   name.textContent = song.by; user.append(name);
-  body.append(el("title", title), el("by", time + channel), user, el("note", "♫"));
-  row.append(cover, body); box.append(row); return box;
+  const by = el("by", (song.seconds ? `${clock(song.seconds)} - ` : "") + channel);
+  if (label) body.append(el("tag", label));
+  body.append(el("title", title), ...(label ? [] : [by]), user);
+  row.append(cover, body); box.append(row);
+  box.time = (pos) => {
+    if (!box.bar) { box.bar = el("bar"); box.bar.append(document.createElement("b")); body.append(box.bar); }
+    by.textContent = `${clock(pos)}${song.seconds ? " / " + clock(song.seconds) : ""} - ${channel}`;
+    box.bar.firstChild.style.width = `${song.seconds ? Math.min(100, pos / song.seconds * 100) : 0}%`;
+  };
+  return box;
 }
+let known = new Set(), playing = null;
 // contoh di halaman pengaturan: latar disamakan dengan kartunya (tanpa ini iframe jadi putih)
 if (demo) { document.documentElement.style.colorScheme = "dark"; document.body.style.background = "#0b111c"; }
 // app=1: pemutar suara di dalam aplikasi; tanpa itu: kartu untuk stream
@@ -54,7 +63,14 @@ async function tick() {
     const s = await (await fetch("/api/song")).json();
     if (demo) { s.now = {video:"demo", title:"Artis - Judul Lagu", channel:"Channel", seconds:212, by:"nickname_penonton"}; s.queue = []; s.notice = null; }
     const n = s.now, note = s.notice;
-    if (note && note.id !== seen) { seen = note.id; if (!first) { $("note").textContent = [note.title, note.item?.title, note.item?.by].filter(Boolean).join(" • "); $("note").hidden = false; setTimeout(() => $("note").hidden = true, 5000); } }
+    if (note && note.id !== seen) {
+      seen = note.id;
+      if (!first) {
+        const box = card(note.item || {by:""}, note.title); box.classList.add("new");
+        $("note").replaceChildren(box); $("note").hidden = false;
+        clearTimeout(window.hideNote); window.hideNote = setTimeout(() => $("note").hidden = true, 5000);
+      }
+    }
     first = false;
     if (app) {
       parent.postMessage({song: !!n || !$("note").hidden}, location.origin);
@@ -64,17 +80,22 @@ async function tick() {
         else {
           if (n.id !== current) { current = n.id; player.loadVideoById(n.video); }
           player.setVolume(s.volume);
+          post({action:"progress", id:current, seconds:Math.floor(player.getCurrentTime() || 0)});
           const st = player.getPlayerState();
           if (s.paused && st === 1) player.pauseVideo(); if (!s.paused && st === 2) player.playVideo();
         }
       }
     } else {
-      const key = JSON.stringify([n, s.queue.slice(0, 2), s.cfg.color]);
+      const key = JSON.stringify([n, s.queue.slice(0, 2), s.cfg.color, s.cfg.side]);
+      for (const x of [$("list"), $("note")]) { x.style.setProperty("--c", colors[s.cfg.color] || colors.blue); x.classList.toggle("rt", s.cfg.side === "right"); }
       if (key !== drawn) {
         drawn = key;
-        $("list").style.setProperty("--c", colors[s.cfg.color] || colors.blue);
-        $("list").replaceChildren(...(n ? [card(n)] : []), ...s.queue.slice(0, 2).map(card));
+        const songs = [...(n ? [n] : []), ...s.queue.slice(0, 2)];
+        const boxes = songs.map((q) => { const box = card(q); if (!known.has(q.id)) box.classList.add("new"); return box; });
+        known = new Set(songs.map((q) => q.id)); playing = n ? boxes[0] : null;
+        $("list").replaceChildren(...boxes);
       }
+      playing?.time(demo ? 65 : s.pos || 0);
     }
   } catch (e) {}
   setTimeout(tick, 1000);

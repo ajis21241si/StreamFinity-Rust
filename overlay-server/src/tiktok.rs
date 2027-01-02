@@ -112,7 +112,7 @@ fn chat(kind: &str, m: &Value) -> Value {
     let u = find_user(&m["user"]).or_else(|| if kind == "share" { find_user(&m["common"]["displayText"]) } else { None }).unwrap_or(&m["user"]);
     let name = first(&[&u["nickname"], &u["displayId"]]);
     let mut r = json!({"platform":"tt","kind":kind,"id":s(&m["common"]["msgId"]),"name":if name.is_empty() { "Penonton".into() } else { name },
-        "avatar":s(&u["avatarThumb"]["urlList"][0]),"text":"","level":num(&u["fansClub"]["data"]["level"])});
+        "avatar":first(&[&u["avatarThumb"]["urlList"][0], &u["avatarMedium"]["urlList"][0], &u["avatarLarge"]["urlList"][0]]),"text":"","level":num(&u["fansClub"]["data"]["level"])});
     let who = &m["userIdentity"];
     let mut roles = vec![];
     if who["isFollowerOfAnchor"] == true || num(&u["followInfo"]["followStatus"]) > 0 { roles.push("follower") }
