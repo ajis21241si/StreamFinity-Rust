@@ -101,7 +101,7 @@ fn show_voice() {
 fn show_design() {
     let n: u32 = val("i-design").parse().unwrap_or(1);
     id("i-prev").set_hidden(n < 2);
-    if n > 1 { let _ = id("i-prev").set_attribute("src", &format!("/alert{}.png", n.min(9))); }
+    if n > 1 { let _ = id("i-prev").set_attribute("src", &format!("/alert{}{}.png", n.min(9), if val("i-side") == "right" { "r" } else { "" })); }
 }
 fn show_src() {
     id("i-sfx").set_hidden(val("i-src") != "sfx");
@@ -176,6 +176,7 @@ pub fn open(key: Option<&str>) {
     put("i-side", &or("side", "left"));
     show_design();
     on("i-design", "change", |_| show_design());
+    on("i-side", "change", |_| show_design());
     set(&id("i-keyaudio"), "checked", d["keyAudio"] == true);
     let audio = s(&d, "audio").to_string();
     let is_sfx = audio.starts_with("sfx-");

@@ -17,7 +17,15 @@ mod block;
 mod roles;
 mod songrequest;
 /// bingkai alert dan hurufnya, ikut di dalam exe
-const ASSETS: [(&str, &[u8]); 15] = [
+const ASSETS: [(&str, &[u8]); 23] = [
+    ("alert2r.png", include_bytes!("../../jalankan/public/alert2r.png")),
+    ("alert3r.png", include_bytes!("../../jalankan/public/alert3r.png")),
+    ("alert4r.png", include_bytes!("../../jalankan/public/alert4r.png")),
+    ("alert5r.png", include_bytes!("../../jalankan/public/alert5r.png")),
+    ("alert6r.png", include_bytes!("../../jalankan/public/alert6r.png")),
+    ("alert7r.png", include_bytes!("../../jalankan/public/alert7r.png")),
+    ("alert8r.png", include_bytes!("../../jalankan/public/alert8r.png")),
+    ("alert9r.png", include_bytes!("../../jalankan/public/alert9r.png")),
     ("alert2.png", include_bytes!("../../jalankan/public/alert2.png")), ("alert3.png", include_bytes!("../../jalankan/public/alert3.png")),
     ("alert4.png", include_bytes!("../../jalankan/public/alert4.png")), ("alert5.png", include_bytes!("../../jalankan/public/alert5.png")),
     ("alert6.png", include_bytes!("../../jalankan/public/alert6.png")), ("alert7.png", include_bytes!("../../jalankan/public/alert7.png")), ("alert8.png", include_bytes!("../../jalankan/public/alert8.png")), ("alert9.png", include_bytes!("../../jalankan/public/alert9.png")), ("font-fredoka7.woff2", include_bytes!("../../jalankan/public/font-fredoka7.woff2")),
