@@ -121,7 +121,7 @@ pub(crate) fn draw() {
         let list = id("list");
         list.set_text_content(None);
         if tab == "o" {
-            let origin = win().location().origin().unwrap_or_default();
+            let origin = "http://localtest.me:3777"; // diterima OBS dan TikTok LIVE Studio
             for n in 1..=10 {
                 let row = el("div", "row", "");
                 let url = format!("{origin}/overlay?screen={n}");

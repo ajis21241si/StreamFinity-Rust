@@ -86,7 +86,7 @@ fn whisper((dir, name): &(PathBuf, String), language: &str, task: &str) -> Resul
     c.model_config.whisper.language = Some(language.into());
     c.model_config.whisper.task = Some(task.into());
     c.model_config.tokens = f("tokens.txt");
-    c.model_config.num_threads = 4;
+    c.model_config.num_threads = 2; // sisakan CPU untuk game dan encoder live
     OfflineRecognizer::create(&c).ok_or_else(|| "Model Whisper gagal dimuat".into())
 }
 
@@ -282,8 +282,9 @@ impl App {
         Ok((self.fetch("whisper", &format!("sherpa-onnx-whisper-{name}"), sha, &parts, "model Whisper (sekali saja)")?, name.into()))
     }
     /// Terjemahan di thread sendiri agar pengenalan suara tidak pernah menunggu
-    fn translator(self: &Arc<Self>, model: (PathBuf, String), language: String, english: bool) -> Result<mpsc::Sender<(u64, Vec<f32>, Option<String>)>, String> {
-        let fix = whisper(&model, &language, "transcribe")?;
+    fn translator(self: &Arc<Self>, model: (PathBuf, String), language: String, english: bool, correct: bool) -> Result<mpsc::Sender<(u64, Vec<f32>, Option<String>)>, String> {
+        // tiap model Whisper memakan ratusan MB: muat hanya yang benar-benar dipakai
+        let fix = if correct { Some(whisper(&model, &language, "transcribe")?) } else { None };
         let r = if english { Some(whisper(&model, &language, "translate")?) } else { None };
         let (tx, rx) = mpsc::channel::<(u64, Vec<f32>, Option<String>)>(); // (id, suara, teks instan bila kalimat selesai)
         let app = self.clone();
@@ -296,9 +297,9 @@ impl App {
                     // cuplikan yang sudah basi dilewati; kalimat selesai selalu diterjemahkan
                     let done = draft.is_some();
                     if !done && i + 1 < n { continue }
-                    if let Some(draft) = draft {
+                    if let (Some(draft), Some(fix)) = (draft, &fix) {
                         // Whisper mengoreksi teks instan, terutama untuk bicara cepat
-                        let text = run(&fix, &audio).0;
+                        let text = run(fix, &audio).0;
                         if similar(&draft, &text) { app.sub_text(json!({"id": id, "text": text, "final": true})) }
                     }
                     let Some(r) = &r else { continue };
@@ -321,8 +322,11 @@ impl App {
         let ai = gemini::key(&self.data).filter(|_| instant && c["gemini"] == true);
         let ai_model = c["geminiModel"].as_str().unwrap_or(gemini::MODEL).to_string();
         let target = c["translate"].as_str().unwrap_or("off").to_string();
-        // koreksi dan terjemahan selalu pakai Small: Base sering salah arti
-        let translator = if ai.is_none() && (instant || target == "en") { Some(self.translator(self.whisper_model("small")?, lang.to_string(), target == "en")?) } else { None };
+        // Whisper dimuat hanya untuk terjemahan Inggris, atau koreksi bila "correct" dinyalakan di config.json.
+        // Ukuran modelnya mengikuti pilihan pengguna (bawaan Base), bukan selalu Small
+        let english = target == "en";
+        let correct = instant && c["correct"] == true;
+        let translator = if ai.is_none() && (english || correct) { Some(self.translator(self.whisper_model(name)?, lang.to_string(), english, correct)?) } else { None };
         let stream = if instant { Some(recognizer(&self.stream_model()?, 2)?) } else { None };
         let sentence_model = if instant { None } else { Some(whisper(&self.whisper_model(name)?, lang, "transcribe")?) };
         let s = stream.as_ref().map(|r| r.create_stream());
@@ -361,8 +365,8 @@ impl App {
                     self.sub_text(json!({"id": id, "text": text, "final": end && ai.is_none(), "ms": ms}));
                     last.clone_from(&text);
                 }
-                // terjemahan sementara selagi masih bicara, paling sering tiap 1 detik suara baru
-                if !end && !text.is_empty() && utt.len() >= translated + RATE {
+                // terjemahan sementara selagi masih bicara, paling sering tiap 3 detik suara baru
+                if !end && !text.is_empty() && utt.len() >= translated + RATE * 3 {
                     translate(id, &utt, None);
                     translated = utt.len();
                 }

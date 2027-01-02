@@ -48,7 +48,7 @@ for (const [value, name, hex] of [["blue","Biru","#0a9bff"],["orange","Oranye","
 const side = (v) => { document.querySelectorAll(".side").forEach((b) => b.setAttribute("aria-pressed", b.value === v)); document.querySelector(".tpls").classList.toggle("rt", v === "right"); };
 document.querySelectorAll(".side").forEach((b) => b.onclick = () => { side(b.value); post({action:"config", cfg:{side:b.value}}); });
 $("on").onchange = () => post({action:"config", cfg:{on:$("on").checked}});
-$("copy").onclick = () => navigator.clipboard.writeText(location.origin + "/song-overlay").then(() => $("copy").textContent = "Tersalin");
+$("copy").onclick = () => navigator.clipboard.writeText("http://localtest.me:3777/song-overlay").then(() => $("copy").textContent = "Tersalin");
 $("save").onclick = async () => { const pick = (g) => [...document.querySelectorAll(`#${g} input:checked`)].map((i) => i.value); const cfg = {who:pick("who"), skipWho:pick("skipWho")};
   checks.forEach((k) => cfg[k] = $(k).checked); nums.forEach((k) => cfg[k] = Math.max(0, +$(k).value || 0)); texts.forEach((k) => cfg[k] = $(k).value.trim());
   if (await post({action:"config", cfg})) { $("save").textContent = "Tersimpan"; } };

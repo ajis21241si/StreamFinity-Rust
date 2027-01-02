@@ -168,7 +168,7 @@ $("bg").onchange = () => { stageEl.className = $("bg").value; };
 $("safeon").onchange = () => { $("safe").hidden = !$("safeon").checked; };
 new ResizeObserver(fit).observe($("view"));
 
-const link = location.origin + "/subtitle-overlay";
+const link = "http://localtest.me:3777/subtitle-overlay";
 $("link").value = link;
 $("copy").onclick = () => navigator.clipboard.writeText(link).then(() => { $("copy").textContent = "Tersalin"; });
 // jendela aplikasi menolak membuka tab http baru, jadi preview overlay ditampilkan di sini

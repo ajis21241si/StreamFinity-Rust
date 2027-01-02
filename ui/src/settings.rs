@@ -81,7 +81,7 @@ pub fn start() -> Result<(), JsValue> {
         let done = func(|r: JsValue| if get(&r, "ok") == true { crate::store::set_piper(true); crate::store::toast("ok", "Suara offline siap") } else { crate::store::toast("fail", "Unduhan gagal, lihat Log aktivitas") });
         call(&post("/api/piper", "{}"), "then", &[done.into()]);
     });
-    let origin = win().location().origin()?;
+    let origin = "http://localtest.me:3777"; // diterima OBS dan TikTok LIVE Studio
     for (input, button, path) in [("link", "copy", "/chat-overlay"), ("link2", "copy2", "/live-stats")] {
         let url = format!("{origin}{path}");
         set(&id(input), "value", url.as_str());
